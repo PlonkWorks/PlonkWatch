@@ -134,7 +134,8 @@ Only touch LVGL while holding `bsp_display_lock()`.
 Every chip driver attaches to `bsp_i2c_get_handle()`. Never create a second bus on GPIO14/15.
 
 Single transfers are thread-safe through the IDF driver. **Multi-step sequences**, such as a
-read-modify-write of a register, take the driver's own mutex.
+read-modify-write of a register, are guarded by a mutex inside *that chip's* driver (for
+example, our AXP2101 driver). The IDF driver only locks single transfers.
 
 ### Rule 6: readable over clever
 Clear names, comments that explain *why*, and no magic numbers. A pure-logic module (a parser,
