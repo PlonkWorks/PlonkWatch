@@ -302,8 +302,14 @@ as "not handled yet".
 - **Text the font can't draw** (`display_text.c`, pure C, host-tested): the Montserrat fonts are
   ASCII-only, so before text reaches a label, curly quotes, dashes, accented letters, `…` etc.
   become ASCII stand-ins, and invisible characters (zero-width joiners, emoji variation
-  selectors, skin tones) are dropped. Emoji have no stand-in: LVGL draws its placeholder box.
-  The font is asked which characters it has, so a bigger font later needs no code change.
+  selectors, skin tones) are dropped. The font is asked which characters it has, so a bigger
+  font later needs no code change.
+- **Emoji:** Gadgetbridge converts them to plain-text versions *before sending*
+  (`EmojiConverter.convertUnicodeEmojiToAscii()` in `BangleJSDeviceSupport.renderUnicodeAsImage`),
+  so they normally arrive as text. That's how they showed on the watch (Aaron, 2026-11-13).
+  Any emoji that still arrives draws as LVGL's placeholder box.
+- **⚠ Leave Gadgetbridge's Bangle.js "Text as bitmaps" option OFF.** With it on, emoji and
+  non-Latin text are sent as Bangle.js images, which this watch can't draw.
 - **App** (`apps/notifications/`): swipe up on the watch face. List → tap → full text with
   Back / Dismiss. Opening the list marks everything read. In the detail view a right swipe
   goes back to the list instead of home.

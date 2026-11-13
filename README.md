@@ -41,6 +41,10 @@ Once it's connected:
 
 To try it, Gadgetbridge can send a test notification: the watch's ⋮ menu → Debug.
 
+Emoji show up as text versions (Gadgetbridge converts them before sending). Leave the
+Bangle.js **"Text as bitmaps"** option in Gadgetbridge **off**: it sends text as Bangle.js
+images, which this watch can't draw.
+
 The phone reconnects by itself after a reboot or a reflash.
 
 Gadgetbridge thinks the watch is a Bangle.js, so any Bangle.js-specific menus it shows
