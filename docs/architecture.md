@@ -228,7 +228,13 @@ The watch is a BLE **Nordic UART Service** (NUS) peripheral. Gadgetbridge recogn
 - Message types: `notify` (fields `id, src, title, subject, body, sender, tel`), `notify-`
   (remove by id), `musicinfo`, `musicstate`, `weather`, `find`, `call`, `alarm`, `calendar`.
 
-**Watch → phone:** one JSON object per line.
+**Watch → phone:** one JSON object per line, **ending in `\r\n`**.
+
+- **⚠ Always `\r\n`, never a bare `\n`.** Gadgetbridge assumes Espruino's console line
+  endings and always drops the character just before the `\n`
+  (`onCharacteristicChanged`: `receivedLine.substring(0, p-1)`). With a bare `\n` it eats
+  the closing `}`, the JSON fails to parse, and the phone shows a "Malformed JSON" toast. Found
+  2026-11-13 when the battery showed "?". `phone_link.c` uses a `LINE_END` constant for this.
 
 - Dismiss: `{"t":"notify","id":N,"n":"DISMISS"}`.
 - Battery: `{"t":"status","bat":<percent>,"chg":<1 if charging>,"volt":<volts>}`. Only `bat` is
@@ -244,13 +250,40 @@ The watch is a BLE **Nordic UART Service** (NUS) peripheral. Gadgetbridge recogn
 `phone_link` therefore has its own small tolerant parser, which converts text to UTF-8 for LVGL.
 It's pure C and unit-tested on the host against captured real messages.
 
+**What a connection looks like** (seen in the watch log, 2026-11-13):
+
+1. The phone connects. Bonded phones turn encryption on straight away.
+2. **A few seconds later** the phone subscribes to TX. Anything sent before this is lost, so
+   `ble_nus` raises an `on_ready` callback at this point, and `phone_link` sends the battery
+   level right then. A battery send only counts as done when it actually succeeds.
+3. The MTU goes up to 256.
+4. `setTime(...)` + `E.setTimeZone(...)`, then `GB({"t":"is_gps_active"})`.
+
+Gadgetbridge sends the time again on every reconnect, and sometimes in between.
+
+**Timezone policy.** The phone only sends the current UTC offset (e.g. `-8.0`), not the
+zone's name or its daylight-saving rules. So:
+- If the watch's saved POSIX zone (e.g. `PST8PDT,M3.2.0,M11.1.0`) gives the **same offset
+  right now**, keep it. It knows when daylight saving changes; a bare offset doesn't.
+- Otherwise switch to a fixed zone for that offset (e.g. `<-08>8`), which the next sync corrects
+  if it changes.
+This lives in `timekeeping_apply_utc_offset()`.
+
+**Bluetooth settings** (`sdkconfig.defaults`): NimBLE, peripheral role only, one connection,
+bonds saved in NVS, host memory in PSRAM. Pairing is "Just Works" with Secure Connections:
+the watch has no keypad, so there's no PIN. If a phone that was "forgotten" pairs again, the
+watch deletes its old bond and accepts the new one.
+
+**Status (epic #7):** pairing, time + timezone sync and battery reporting work.
+Notifications arrive and parse, but are only logged for now; the notification store, screen
+and buzz come with epic #8. Other messages (`find`, `call`, `musicinfo`, …) are logged as
+"not handled yet".
+
 **References:**
 - Protocol: https://www.espruino.com/Gadgetbridge
 - Gadgetbridge source: `BangleJSDeviceSupport.java` on https://codeberg.org/Freeyourgadget/Gadgetbridge
 
-**Phone setup:** install **Gadgetbridge from F-Droid** (the standard build, not the Bangle.js
-one). On Android 13+, open the app's system settings and tap **"Allow restricted settings"**
-before granting notification access.
+**Phone setup:** see "Connecting your phone" in the [README](../README.md).
 
 ---
 

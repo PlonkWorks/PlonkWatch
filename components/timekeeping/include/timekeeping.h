@@ -27,6 +27,15 @@ esp_err_t timekeeping_set_utc(time_t utc_seconds);
 // Set and save the timezone (a POSIX TZ string).
 esp_err_t timekeeping_set_timezone(const char *posix_tz);
 
+// The phone reports only the CURRENT offset from UTC (e.g. -480 minutes), not
+// the daylight-saving rules. Policy:
+//   - if the saved zone gives that same offset right now, keep it: it knows
+//     when DST starts and ends;
+//   - otherwise (you travelled, or the zone was never set) switch to a fixed
+//     zone with the phone's offset, e.g. "<-08>8", and save it.
+// The phone is the source of truth; we just don't throw away DST rules for nothing.
+esp_err_t timekeeping_apply_utc_offset(int utc_offset_minutes);
+
 // The current timezone string (never NULL; "UTC0" until one is set).
 const char *timekeeping_get_timezone(void);
 

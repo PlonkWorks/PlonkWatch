@@ -58,7 +58,7 @@ static void refresh(lv_timer_t *timer)
              battery_text,
              time_text, timekeeping_get_timezone(),
              app->version, app->date, app->time, app->idf_ver,
-             uptime_s / 3600, (uptime_s / 60) % 60, uptime_s % 60,
+             (long long)(uptime_s / 3600), (long long)((uptime_s / 60) % 60), (long long)(uptime_s % 60),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     lv_label_set_text(s_body_label, text);

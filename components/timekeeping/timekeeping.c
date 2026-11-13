@@ -1,5 +1,6 @@
 #include "timekeeping.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
@@ -122,6 +123,49 @@ esp_err_t timekeeping_set_timezone(const char *posix_tz)
     apply_timezone(s_timezone);
     ESP_LOGI(TAG, "Timezone set to %s (saved)", s_timezone);
     return ESP_OK;
+}
+
+// The current zone's offset from UTC right now, in minutes (e.g. -480 for PST).
+// Worked out by comparing local and UTC clock fields, since newlib's struct tm
+// has no tm_gmtoff.
+static int current_utc_offset_minutes(void)
+{
+    const time_t now = time(NULL);
+    struct tm local, utc;
+    localtime_r(&now, &local);
+    gmtime_r(&now, &utc);
+
+    int day_difference = local.tm_yday - utc.tm_yday;
+    if (day_difference > 1) day_difference = -1;    // local is Dec 31, UTC already Jan 1
+    if (day_difference < -1) day_difference = 1;    // local is Jan 1, UTC still Dec 31
+
+    return day_difference * 24 * 60 + (local.tm_hour - utc.tm_hour) * 60 + (local.tm_min - utc.tm_min);
+}
+
+esp_err_t timekeeping_apply_utc_offset(int utc_offset_minutes)
+{
+    if (current_utc_offset_minutes() == utc_offset_minutes) {
+        ESP_LOGI(TAG, "Phone offset %+d min matches zone %s: keeping it (and its DST rules)",
+                 utc_offset_minutes, s_timezone);
+        return ESP_OK;
+    }
+
+    // Build a fixed POSIX zone. POSIX counts the offset the "wrong" way round
+    // (positive = WEST of UTC), so UTC-8 is "<-08>8" and UTC+5:30 is "<+0530>-5:30".
+    const int hours = abs(utc_offset_minutes) / 60;
+    const int minutes = abs(utc_offset_minutes) % 60;
+    char posix_tz[TIMEKEEPING_MAX_TZ_LENGTH + 1];
+    if (minutes == 0) {
+        snprintf(posix_tz, sizeof(posix_tz), "<%c%02d>%s%d",
+                 utc_offset_minutes < 0 ? '-' : '+', hours, utc_offset_minutes > 0 ? "-" : "", hours);
+    } else {
+        snprintf(posix_tz, sizeof(posix_tz), "<%c%02d%02d>%s%d:%02d",
+                 utc_offset_minutes < 0 ? '-' : '+', hours, minutes,
+                 utc_offset_minutes > 0 ? "-" : "", hours, minutes);
+    }
+    ESP_LOGI(TAG, "Phone offset %+d min differs from zone %s: switching to %s",
+             utc_offset_minutes, s_timezone, posix_tz);
+    return timekeeping_set_timezone(posix_tz);
 }
 
 const char *timekeeping_get_timezone(void)

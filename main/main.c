@@ -3,7 +3,8 @@
 // Starts everything in order, then hands the screen to the app manager:
 //   1. settings storage (NVS) and the event bus
 //   2. display + touch (Waveshare BSP), and an I2C scan for the log
-//   3. drivers and services: power chip, real-time clock + timekeeping, IMU
+//   3. drivers and services: power chip, real-time clock + timekeeping, IMU,
+//      and the phone link (Gadgetbridge over Bluetooth LE)
 //   4. small bring-up services that POST events (battery, PWR button, motion)
 //   5. the developer console (set time/timezone from the PC)
 //   6. the app manager, which shows the watch face
@@ -26,6 +27,7 @@
 #include "qmi8658.h"
 #include "i2c_scan.h"
 #include "timekeeping.h"
+#include "phone_link.h"
 #include "watch_events.h"
 #include "app_manager.h"
 #include "app_list.h"
@@ -303,6 +305,11 @@ void app_main(void)
     }
 
     start_interrupt_services();
+
+    // Phone link: Gadgetbridge over Bluetooth LE (sets the time, sends notifications).
+    if (phone_link_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Phone link failed to start");
+    }
 
     // 5. Developer console.
     dev_console_start(&CONSOLE_CALLBACKS);

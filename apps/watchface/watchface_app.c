@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "phone_link.h"
 #include "timekeeping.h"
 #include "watch_app.h"
 #include "watch_events.h"
@@ -16,6 +17,7 @@
 #define TIME_COLOR       0xFFFFFF
 #define DATE_COLOR       0xFF8C1A   // PlonkWatch orange
 #define BATTERY_COLOR    0x7CFC9A   // soft green
+#define PHONE_COLOR      0x4FA3FF   // Bluetooth blue
 #define HINT_COLOR       0x555555   // dim grey
 
 // The time is drawn in Montserrat 48 scaled up 2.5x. LVGL's scale unit is
@@ -28,8 +30,11 @@
 static lv_obj_t *s_time_label;
 static lv_obj_t *s_date_label;
 static lv_obj_t *s_battery_label;
+static lv_obj_t *s_phone_label;      // a Bluetooth symbol while the phone is connected
 static lv_timer_t *s_tick_timer;
 static esp_event_handler_instance_t s_battery_subscription;
+static esp_event_handler_instance_t s_phone_connected_subscription;
+static esp_event_handler_instance_t s_phone_disconnected_subscription;
 // What's on screen now. Comparing the formatted text (not just the minute)
 // means a timezone change shows up within a second, too.
 static char s_shown_time[8];
@@ -91,6 +96,24 @@ static void on_battery_changed(void *arg, esp_event_base_t base, int32_t id, voi
     watch_ui_unlock();
 }
 
+// Must be called with the display lock held.
+static void show_phone(bool connected)
+{
+    lv_label_set_text(s_phone_label, connected ? LV_SYMBOL_BLUETOOTH : "");
+}
+
+// Runs in the event loop task: take the lock, and check we're still open.
+static void on_phone_changed(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (!watch_ui_lock()) {
+        return;
+    }
+    if (s_phone_label != NULL) {
+        show_phone(id == WATCH_EVENT_PHONE_CONNECTED);
+    }
+    watch_ui_unlock();
+}
+
 static void watchface_open(lv_obj_t *screen)
 {
     s_battery_label = lv_label_create(screen);
@@ -98,6 +121,11 @@ static void watchface_open(lv_obj_t *screen)
     lv_obj_set_style_text_font(s_battery_label, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_battery_label, lv_color_hex(BATTERY_COLOR), 0);
     lv_obj_align(s_battery_label, LV_ALIGN_TOP_MID, 0, 40);
+
+    s_phone_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(s_phone_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(s_phone_label, lv_color_hex(PHONE_COLOR), 0);
+    lv_obj_align(s_phone_label, LV_ALIGN_TOP_MID, 0, 80);
 
     s_time_label = lv_label_create(screen);
     lv_obj_set_style_text_font(s_time_label, &lv_font_montserrat_48, 0);
@@ -125,6 +153,11 @@ static void watchface_open(lv_obj_t *screen)
     }
     watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery_changed, NULL, &s_battery_subscription);
 
+    // Same for the phone: current state now, then follow connect/disconnect.
+    show_phone(phone_link_is_connected());
+    watch_events_subscribe(WATCH_EVENT_PHONE_CONNECTED, on_phone_changed, NULL, &s_phone_connected_subscription);
+    watch_events_subscribe(WATCH_EVENT_PHONE_DISCONNECTED, on_phone_changed, NULL, &s_phone_disconnected_subscription);
+
     s_shown_time[0] = '\0';   // force the first draw
     s_tick_timer = lv_timer_create(on_tick, TICK_PERIOD_MS, NULL);
     on_tick(s_tick_timer);
@@ -134,10 +167,13 @@ static void watchface_close(void)
 {
     lv_timer_delete(s_tick_timer);
     watch_events_unsubscribe(WATCH_EVENT_BATTERY_CHANGED, s_battery_subscription);
+    watch_events_unsubscribe(WATCH_EVENT_PHONE_CONNECTED, s_phone_connected_subscription);
+    watch_events_unsubscribe(WATCH_EVENT_PHONE_DISCONNECTED, s_phone_disconnected_subscription);
     s_tick_timer = NULL;
     s_time_label = NULL;      // the handler checks this before touching the UI
     s_date_label = NULL;
     s_battery_label = NULL;
+    s_phone_label = NULL;
 }
 
 const watch_app_t WATCHFACE_APP = {
