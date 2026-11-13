@@ -8,6 +8,10 @@ Smartwatch firmware (ESP-IDF) for the **Waveshare ESP32-S3-Touch-AMOLED-2.06**.
   assigning pins or picking a sleep mode. When you learn something new about the
   hardware, update it there and tick off its open question.
 
+- **[docs/architecture.md](docs/architecture.md)** describes how the firmware is built: layers,
+  design rules (events, app interface, display lock, one I²C bus), the power model, and the
+  Gadgetbridge protocol. Follow its rules; if a change needs to break one, say so and update the doc.
+
 ## Ground rules
 - **Stack:** ESP-IDF (not Arduino or PlatformIO), LVGL **v9**.
 - **Branches:** `develop` is the default working branch and `main` is for releases. Work on
