@@ -33,7 +33,27 @@ CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_DEF_REFR_PERIOD=15
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
-CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y
+# LVGL-in-IRAM stays OFF: with Bluetooth it breaks the link ("dangerous relocation").
+# See docs/hardware.md section 7.
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
 CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_24=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
+
+# --- Bluetooth LE for the phone link (components/phone_link) ---
+# NimBLE host (smaller than Bluedroid), peripheral role only: the watch is
+# connected TO by the phone; it never scans or connects out.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+# Remember bonded phones across reboots (stored in NVS).
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+# Put NimBLE's buffers in PSRAM to keep internal RAM free.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# Our receive path (line assembly + parsing + clock update) runs on the host
+# task; give it headroom over the 4096-byte default.
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
+# NimBLE logs a lot at INFO; our own ble_nus logs say what matters.
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y

@@ -10,6 +10,7 @@ idf_component_register(
     REQUIRES
         watch_core
         timekeeping
+        phone_link
         esp_app_format
         esp_timer
         heap

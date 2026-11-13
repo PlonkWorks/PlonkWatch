@@ -357,9 +357,13 @@ Gotchas:
   so trust the version in the actual example's `idf_component.yml`.
 - Waveshare's `02_lvgl_demo_v9` example sets `CONFIG_ESPTOOLPY_FLASHSIZE_16MB`, but the chip
   reports **32 MB** (`esptool flash-id`). This project uses 32 MB.
-- **GCC 15 + LVGL 9.5:** with `CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y`, LVGL fails to build
-  under `-Werror` ("ignoring attribute 'section'... conflicts"). It's harmless; `main/CMakeLists.txt`
-  adds `-Wno-error=attributes` for LVGL only, as Waveshare's example does.
+- **Don't turn on `CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM`** (Waveshare's example has it on).
+  Together with Bluetooth it breaks the link step: `xtensa_vectors.S: dangerous relocation:
+  j: cannot encode: xt_debugexception`. Copying LVGL's drawing code into IRAM pushes an
+  exception handler out of reach of a short jump. It's a layout problem, not a lack of space:
+  DIRAM was only 33% used. With the option off, LVGL also builds without the GCC 15
+  "ignoring attribute 'section'" warning that used to need `-Wno-error=attributes`, so that
+  workaround is gone (2026-11-13).
 
 **Verified on our unit with `esptool flash-id` (2026-11-13):** ESP32-S3, "Embedded PSRAM 8MB
 (AP_3v3)", 32 MB flash, 40 MHz crystal, BT 5 (LE).
