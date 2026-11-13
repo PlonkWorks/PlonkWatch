@@ -18,8 +18,8 @@ for future LLM sessions. Read it before touching pins, drivers, or sleep modes.
 | Part | What it is | Bus / pins | Source |
 |---|---|---|---|
 | **MCU** | ESP32-S3R8 (Wi-Fi + BLE) | n/a | docs |
-| **PSRAM** | 8 MB, **octal** (OPI) | in-package | docs |
-| **Flash** | 32 MB | n/a | docs |
+| **PSRAM** | 8 MB, **octal** (OPI) | in-package | verified (esptool) |
+| **Flash** | 32 MB | n/a | verified (esptool) |
 | **Display** | 2.06" AMOLED, **410 × 502**, CO5300 driver, 600 nit max | QSPI | docs |
 | **Touch** | FT3168 capacitive | I²C + INT + RST | docs |
 | **PMIC / charger** | AXP2101 | I²C, address **0x34** | docs |
@@ -89,13 +89,20 @@ Six chips share one bus:
             GPIO15 (SDA) ─┤      │      │      │      │      │
                        FT3168 AXP2101 QMI8658 PCF85063 ES8311 ES7210
                        touch   PMIC    IMU     RTC     DAC    mic ADC
-                               0x34
+                        0x38    0x34    0x6B    0x51    0x18    0x40
 ```
 
-| Device | I²C address |
-|---|---|
-| AXP2101 | **0x34** *(docs, from the 01_AXP2101 IDF example)* |
-| FT3168, QMI8658, PCF85063, ES8311, ES7210 | **NOT STATED.** Run an I²C scan on first bring-up and fill these in. |
+All six addresses were **verified by an I²C scan on real hardware** (2026-11-13; the scan
+code is in `main/i2c_scan.c`). Exactly these six chips answer; nothing else is on the bus.
+
+| Device | I²C address | Note |
+|---|---|---|
+| ES8311 audio codec | **0x18** | |
+| AXP2101 power manager | **0x34** | also stated in Waveshare's docs |
+| FT3168 touch | **0x38** | the BSP drives it with the `esp_lcd_touch_ft5x06` driver |
+| ES7210 mic ADC | **0x40** | |
+| PCF85063 RTC | **0x51** | |
+| QMI8658 IMU | **0x6B** | SA0 is strapped high (the chip can also be 0x6A on other boards) |
 
 Notes:
 - Bus problems show up as "random" failures across *all* of these chips. When several
@@ -116,9 +123,13 @@ Notes:
 - **Pins:** SIO0–3 = GPIO4–7, CLK = GPIO11, CS = GPIO12, RST = GPIO8, TE = GPIO13
 - **Brightness:** write 0x00 (off) to 0xFF (max) to register **0x51** over QSPI. There's no
   separate backlight pin, because AMOLED pixels make their own light.
-- **⚠ 22-pixel column offset:** Waveshare's Arduino setup uses a 22 px column offset. Forget
-  it and everything draws shifted. Expect to need the same offset with the IDF driver;
-  check the BSP for how it handles this.
+- **⚠ 22-pixel column offset:** the panel's visible area starts 22 columns in. Forget it and
+  everything draws shifted. **The IDF BSP already handles this** *(verified in the BSP source:
+  `esp_lcd_panel_set_gap(panel_handle, 0x16, 0)`; 0x16 = 22)*, so only code that bypasses the
+  BSP needs to care.
+- **Driver:** the BSP drives the CO5300 with the `waveshare/esp_lcd_sh8601` driver (an
+  SH8601-compatible command set). The panel boots at **full brightness**; set it with
+  `bsp_display_brightness_set(percent)`.
 - **Power tip:** a black pixel on an AMOLED uses essentially no power. Dark watch faces are
   the cheapest battery-life win there is.
 - **TE pin:** sync frame pushes to TE to avoid tearing on animations.
@@ -204,15 +215,52 @@ Gotchas:
   board. The pinouts differ.
 - The FAQ mentions LVGL "9.2.0 → 8.3.11", while the IDF page lists 9.5.0. The docs disagree,
   so trust the version in the actual example's `idf_component.yml`.
+- Waveshare's `02_lvgl_demo_v9` example sets `CONFIG_ESPTOOLPY_FLASHSIZE_16MB`, but the chip
+  reports **32 MB** (`esptool flash-id`). This project uses 32 MB.
+- **GCC 15 + LVGL 9.5:** with `CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y`, LVGL fails to build
+  under `-Werror` ("ignoring attribute 'section'... conflicts"). It's harmless; `main/CMakeLists.txt`
+  adds `-Wno-error=attributes` for LVGL only, as Waveshare's example does.
+
+**Verified on our unit with `esptool flash-id` (2026-11-13):** ESP32-S3, "Embedded PSRAM 8MB
+(AP_3v3)", 32 MB flash, 40 MHz crystal, BT 5 (LE).
 
 ---
 
-## 8. Flashing & recovery *(docs)*
+## 8. Flashing & recovery
 
-- Flash over the USB-C port (native USB). Close any open serial monitor first.
+- Flash over the USB-C port (native USB). It shows up as `/dev/ttyACM0` (USB ID `303a:1001`,
+  "USB JTAG/serial debug unit"). Close any open serial monitor first.
 - **Boot loop / crashed firmware:** power off completely, **hold BOOT**, power on. That
-  forces download mode. After flashing, **power-cycle** to leave it.
-- "waiting for download…" on the serial port means the board is in download mode. Just reboot it.
+  forces download mode. After flashing, **power-cycle** to leave it. *(docs)*
+- "waiting for download…" on the serial port means the board is in download mode. Just reboot it. *(docs)*
+
+### Factory firmware backup & restore
+
+The full 32 MB factory image (Waveshare's demo firmware) was backed up on 2026-11-13 before
+the first PlonkWatch flash. It lives in `backup/factory-firmware-2026-11-13.bin` with a
+`.sha256` file next to it. The `backup/` folder is git-ignored (32 MB), so it only exists on
+Aaron's machine.
+
+To restore the watch to exactly how it shipped:
+
+```bash
+sha256sum -c backup/factory-firmware-2026-11-13.bin.sha256   # check the image first
+esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0 backup/factory-firmware-2026-11-13.bin
+```
+
+Factory partition layout, for reference: nvs 24K @0x9000, otadata 8K @0xF000, phy_init 4K,
+`model` (spiffs) 952K @0x12000, factory app 9M @0x100000, ota_0 6M, ota_1 6M, storage (spiffs) 6M.
+
+### ⚠ Gotcha: `esptool read-flash` fails on some regions
+
+Reading flash over this USB port with esptool's default fast loader (the "stub") fails with
+**`Packet content transfer stopped`** on certain regions. It fails every time in the same places
+(on our unit: MB 2–5, 11, 13, 14), and other regions read fine. The root cause is unknown;
+it isn't about blank vs. data regions.
+
+**Workaround:** read the failing regions with the chip's ROM loader instead: add `--no-stub`.
+It's slower (about 13 s per MB) but reliable. A ROM read and a stub read of the same region
+were compared and came out byte-identical. Writing (flashing) is not affected.
 
 ---
 
@@ -256,10 +304,10 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 
 ## 11. Open questions (fill these in as they're answered)
 
-- [ ] I²C addresses for FT3168, QMI8658, PCF85063, ES8311, ES7210 (I²C scan on first boot)
+- [x] I²C addresses for FT3168, QMI8658, PCF85063, ES8311, ES7210 → see section 3 (I²C scan, 2026-11-13)
 - [ ] Is there really no vibration motor? (check the schematic)
 - [ ] What, if anything, is on GPIO18, 22–37, 47, 48? (check the schematic)
 - [ ] microSD: SPI or SD_MMC 1-bit wiring? (check the schematic)
 - [ ] AXP2101 charge current
-- [ ] How the BSP handles the 22 px display column offset
+- [x] How the BSP handles the 22 px display column offset → it sets the gap itself (section 4)
 - [ ] Board outline and button positions (read the dimensional drawing PDF)
