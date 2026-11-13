@@ -1,0 +1,224 @@
+# PlonkWatch Architecture
+
+How the firmware is put together, and the rules that keep it easy to extend. For the
+hardware itself (pins, chips, sleep/wake limits), see [hardware.md](hardware.md).
+
+- **Status:** agreed design (2026-11-13). Phase 1 is in progress, so most of the layout below
+  doesn't exist in code yet. Today the repo holds only the bring-up firmware in `main/`.
+- **Tracking:** Forgejo `PlonkWorks/PlonkWatch`. Project Index #1, epics #3–#10.
+
+---
+
+## 1. What PlonkWatch is
+
+A daily-wear smartwatch. It:
+
+- shows the time on an AMOLED watch face when you raise your wrist;
+- stays connected to **Gadgetbridge** on an Android phone, which keeps the clock and timezone synced;
+- shows the phone's notifications, and lets you dismiss them in either direction;
+- is built so that **each new feature is one new folder**.
+
+| v1.0 goals | Not in v1 |
+|---|---|
+| Accurate, phone-synced, timezone-aware time | iPhone (ANCS) support |
+| Android notifications: app, title, body; two-way dismiss | Apps installed at runtime / scripting |
+| Instant raise-to-wake, plus the PWR button | Wi-Fi features, OTA updates |
+| At least 24 h of normal wear *(proposed; set properly after Phase 1 measurements)* | Health/fitness, voice, audio playback |
+| New app = new folder + one line in the app list | A custom case (the watch ships with one) |
+
+---
+
+## 2. Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Framework | **ESP-IDF v6.0.2**, C | Full control of sleep and power, which a watch lives or dies by. Waveshare supports 6.0.2. |
+| UI | **LVGL 9.5.0** | Matches Waveshare's BSP and examples. Never mix in LVGL 8. |
+| Board layer | **Waveshare BSP** `waveshare/esp32_s3_touch_amoled_2_06` ^2.0.0 | Covers display, touch, I²C, SD and audio. Shares its I²C bus via `bsp_i2c_get_handle()`. |
+| Phone link | **Gadgetbridge**, speaking the **Bangle.js protocol** | Open source (AGPL), F-Droid, no cloud. Officially supports any device that speaks this protocol. Gives notifications with IDs, two-way dismiss, time + timezone, and later music, weather, find-phone and alarms. |
+| Extensibility | **Built-in app modules** | Simple, fast and readable. Runtime-loadable apps would need an interpreter, costing RAM, battery and complexity. |
+| Screen | **Raise-to-wake**, fully off otherwise | The 400 mAh battery lasts about 1 h with the screen at full brightness. |
+| Alerts | Wake the screen, plus an optional beep | The board has no vibration motor. |
+
+Rejected phone-link options:
+
+- **Chronos:** a closed-source app with ads and Firebase analytics. Its notifications have no IDs and can't be dismissed.
+- **Our own Android app:** too much ongoing work against Android's background limits.
+
+---
+
+## 3. Layers
+
+```
+ ┌─────────── apps/  (one folder per app; add freely) ───────────┐
+ │  watchface    notifications    settings    (future apps...)   │
+ └───────▲───────────────────────────────────────▲───────────────┘
+         │ app manager API                       │ events (esp_event)
+ ┌───────┴───────────────────────────────────────┴───────────────┐
+ │ components/                                                   │
+ │   watch_core     app manager, navigation, event IDs           │
+ │   power          screen state machine, sleep, battery         │
+ │   timekeeping    system clock <-> PCF85063, timezone          │
+ │   phone_link     NimBLE NUS + Gadgetbridge (Bangle.js) protocol│
+ │   notifications  notification store (ring buffer)             │
+ │   board          BSP init + AXP2101, QMI8658, PCF85063 drivers│
+ └───────▲───────────────────────────────────────────────────────┘
+         │
+ ┌───────┴──── Waveshare BSP (display, touch, I²C, SD, audio) ───┐
+ └───────────────────────────────────────────────────────────────┘
+```
+
+**Planned layout:**
+
+| Folder | Holds |
+|---|---|
+| `main/` | The boot sequence only: start the services, open the watch face |
+| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. |
+| `apps/<app>/` | One folder per app |
+| `test/host/` | Unit tests for pure-logic code, run on the PC |
+| `docs/` | This file, `hardware.md`, and later `adding-an-app.md` |
+
+**Dependencies only point downward.** Apps use services; services use the board layer; nothing
+below knows about anything above.
+
+---
+
+## 4. Design rules
+
+### Rule 1: apps talk through events and small service APIs
+Apps never talk to each other, to BLE, or to the hardware directly.
+
+- **Incoming:** apps receive events.
+- **Outgoing:** apps act by calling a service, e.g. `notifications_dismiss(id)`.
+
+That's what lets us swap the phone protocol, or add iPhone support later, by touching only
+`components/phone_link/`.
+
+**System events** (one `esp_event` base; IDs defined in `watch_core`):
+
+| Event | Posted by | Means |
+|---|---|---|
+| `NOTIFICATION_ADDED` / `NOTIFICATION_REMOVED` | notifications | The store changed (from the phone or the watch) |
+| `TIME_SYNCED` | timekeeping | The phone set the clock and/or timezone |
+| `PHONE_CONNECTED` / `PHONE_DISCONNECTED` | phone_link | BLE link state changed |
+| `BATTERY_CHANGED` | power | New battery %, voltage or charging state |
+| `SCREEN_ON` / `SCREEN_OFF` | power | Apps should pause or resume animations |
+| `WRIST_RAISED` | power | The IMU saw a raise gesture |
+
+### Rule 2: one app interface
+Every app provides one of these:
+
+```c
+// One per app, in apps/<name>/<name>_app.c
+typedef struct {
+    const char *name;                  // shown in the launcher
+    const lv_image_dsc_t *icon;        // launcher icon
+    void (*on_open)(lv_obj_t *screen); // build the UI onto this screen
+    void (*on_close)(void);            // free anything on_open allocated
+} watch_app_t;
+```
+
+### Rule 3: the app list is explicit
+`apps/app_list.c` is a plain array of `watch_app_t` pointers, and adding an app means adding one line.
+
+There's no linker-section or constructor magic: an obvious list beats a clever one, and the
+order of the array is the order in the launcher.
+
+### Rule 4: LVGL only under the display lock
+Only touch LVGL while holding `bsp_display_lock()`.
+
+- BLE and sensor tasks **never** call LVGL. They post events.
+- UI event handlers take the lock, update the UI, and release it.
+
+### Rule 5: one I²C bus, owned by the BSP
+Every chip driver attaches to `bsp_i2c_get_handle()`. Never create a second bus on GPIO14/15.
+
+Single transfers are thread-safe through the IDF driver. **Multi-step sequences**, such as a
+read-modify-write of a register, take the driver's own mutex.
+
+### Rule 6: readable over clever
+Clear names, comments that explain *why*, and no magic numbers. A pure-logic module (a parser,
+a store) gets host-side unit tests.
+
+---
+
+## 5. Navigation (proposed default)
+
+```
+                 ┌──────────────────┐
+                 │  notifications   │
+                 └────────▲─────────┘
+                          │ swipe up
+ ┌──────────────┐  swipe  ┌┴─────────────────┐
+ │ app launcher │ ◀────── │   WATCH FACE     │ ◀── PWR press or edge swipe
+ └──────────────┘  left   │     (home)       │     from anywhere
+                          └──────────────────┘
+```
+
+---
+
+## 6. Power & sleep model
+
+- **Screen:** fully off until a wrist raise or a PWR press, then off again after a timeout.
+- **Normal idle = light sleep with BLE connected.** Every wake source works in light sleep,
+  including touch (GPIO38) and the RTC alarm (GPIO39).
+- **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
+  deep sleep only **PWR (GPIO10)** and the **IMU (GPIO21)** can wake the watch, because the S3's
+  deep-sleep wake pins are GPIO0–21 (verified; see hardware.md section 5).
+- **Biggest unknown:** how much current the watch draws idle while BLE stays connected. It's
+  measured in Phase 1 (epic #5) before the battery target is fixed.
+
+---
+
+## 7. Phone link: Gadgetbridge / Bangle.js protocol
+
+The watch is a BLE **Nordic UART Service** (NUS) peripheral. Gadgetbridge recognises it by
+**name**, so the watch advertises as `Espruino PlonkWatch`.
+
+| Characteristic | UUID |
+|---|---|
+| NUS service | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` |
+| Phone writes to (watch RX) | `6e400002-…` |
+| Phone subscribes to (watch TX) | `6e400003-…` |
+
+**Phone → watch:** lines like `\x10GB({...})\n`.
+
+- Gadgetbridge splits them at the BLE MTU, so the watch buffers until `\n`.
+- Message types: `notify` (fields `id, src, title, subject, body, sender, tel`), `notify-`
+  (remove by id), `musicinfo`, `musicstate`, `weather`, `find`, `call`, `alarm`, `calendar`.
+
+**Watch → phone:** one JSON object per line.
+
+- Dismiss: `{"t":"notify","id":N,"n":"DISMISS"}`.
+- Battery: `{"t":"status","bat":<percent>,"chg":<1 if charging>,"volt":<volts>}`. Only `bat` is
+  needed; `chg` and `volt` are optional.
+- Both formats were checked against Gadgetbridge's `BangleJSDeviceSupport.java`
+  (`handleBatteryStatus`, `handleNotificationControl`).
+
+**⚠ The payload is "JSON-ish", not strict JSON.** A standard JSON parser will choke on it.
+
+- It uses JS escapes (`\xNN`), Latin-1 text and `atob("…")` for some strings.
+- **Time arrives as JavaScript:** `\x10setTime(<unix seconds>);E.setTimeZone(<hours>);…`.
+
+`phone_link` therefore has its own small tolerant parser, which converts text to UTF-8 for LVGL.
+It's pure C and unit-tested on the host against captured real messages.
+
+**References:**
+- Protocol: https://www.espruino.com/Gadgetbridge
+- Gadgetbridge source: `BangleJSDeviceSupport.java` on https://codeberg.org/Freeyourgadget/Gadgetbridge
+
+**Phone setup:** install **Gadgetbridge from F-Droid** (the standard build, not the Bangle.js
+one). On Android 13+, open the app's system settings and tap **"Allow restricted settings"**
+before granting notification access.
+
+---
+
+## 8. Phases
+
+| Phase | Done when |
+|---|---|
+| **1 · Core** *(current)* | Raise wrist → correct time. Gadgetbridge pairs, syncs time and timezone, and delivers notifications that wake the screen. App framework with two apps. Idle current measured. `docs/adding-an-app.md` written. |
+| 2 · Feature complete | Two-way dismiss, notification list, settings, battery/charging/connection status, deep-sleep saver, first extra apps |
+| 3 · Stabilization | Battery target hit, robust reconnects, multi-day soak, coredumps, UTF-8/emoji edge cases |
+| 4 · v1.0 | A week of daily wear without problems; `v1.0` tag on `main` |
+| 5 · Post-1.0 | Own Gadgetbridge device type, OTA, haptics add-on, iPhone (ANCS), Wi-Fi |
