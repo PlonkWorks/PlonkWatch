@@ -1,4 +1,4 @@
-# plonkwatch: notes for AI assistants
+# PlonkWatch: notes for AI assistants
 
 Smartwatch firmware (ESP-IDF) for the **Waveshare ESP32-S3-Touch-AMOLED-2.06**.
 

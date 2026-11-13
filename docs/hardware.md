@@ -1,6 +1,6 @@
 # Hardware Reference: Waveshare ESP32-S3-Touch-AMOLED-2.06
 
-This file is the hardware ground truth for **plonkwatch**. It's written for humans and
+This file is the hardware ground truth for **PlonkWatch**. It's written for humans and
 for future LLM sessions. Read it before touching pins, drivers, sleep modes, or the case.
 
 - **Board:** Waveshare ESP32-S3-Touch-AMOLED-2.06 (SKU 31957; the `-EN` variant is SKU 31958)
