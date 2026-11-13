@@ -1,138 +1,127 @@
-// PlonkWatch: Phase 1 bring-up firmware.
+// PlonkWatch: boot sequence.
 //
-// What this does (and nothing more, on purpose):
-//   1. Starts the display + touch through the Waveshare BSP.
-//   2. Scans the shared I2C bus and logs which chips answer.
-//   3. Shows a "hello" screen with the scan results on the AMOLED.
-//   4. Starts the AXP2101 power chip driver and shows battery/USB status,
-//      refreshed every few seconds.
-//   5. Starts the PCF85063 real-time clock and the timekeeping service (time +
-//      saved timezone), and shows the local time on screen.
-//   6. Starts a developer console on the USB port so the PC can set the time
-//      and timezone (tools/set_watch_time.py), until the phone can.
-//   7. Starts the QMI8658 IMU with wake-on-motion armed, shows live X/Y/Z
-//      acceleration, and counts motion events from its interrupt (GPIO21).
+// Starts everything in order, then hands the screen to the app manager:
+//   1. settings storage (NVS) and the event bus
+//   2. display + touch (Waveshare BSP), and an I2C scan for the log
+//   3. drivers and services: power chip, real-time clock + timekeeping, IMU
+//   4. small bring-up services that POST events (battery, PWR button, motion)
+//   5. the developer console (set time/timezone from the PC)
+//   6. the app manager, which shows the watch face
 //
-// This is a bring-up test, not the real watch architecture. The real structure
-// (components/, apps/, the app manager) arrives with epics #4 onwards.
+// The bring-up services in this file are temporary homes: they move into
+// components/power with the power epic (#5). See docs/architecture.md.
 
-#include <stdio.h>
 #include <time.h>
 
 #include "esp_log.h"
-#include "nvs_flash.h"
 #include "esp_timer.h"
-#include "lvgl.h"
+#include "nvs_flash.h"
 #include "bsp/esp-bsp.h"
-#include "bsp/display.h"
-
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
 
 #include "axp2101.h"
 #include "pcf85063.h"
-#include "timekeeping.h"
 #include "qmi8658.h"
-#include "dev_console.h"
 #include "i2c_scan.h"
+#include "timekeeping.h"
+#include "watch_events.h"
+#include "app_manager.h"
+#include "app_list.h"
+#include "dev_console.h"
 
 static const char *TAG = "plonkwatch";
 
-// How often the bring-up screen refreshes the battery/USB readout.
-#define POWER_STATUS_PERIOD_MS 5000
-
-// How often the on-screen clock refreshes.
-#define CLOCK_REFRESH_PERIOD_MS 1000
-
-// IMU wake-on-motion. INT1 is wired to GPIO21 (schematic V1.0), one of the pins
-// that can wake the ESP32 from deep sleep.
-#define IMU_INT1_GPIO            GPIO_NUM_21
-// How much movement (on any axis) counts as motion. A starting guess, to be
-// tuned on Aaron's wrist: too low drains the battery with false wakes, too high
-// misses real raises.
-#define MOTION_THRESHOLD_MG      100
-// After switching the IMU to streaming: how long to wait for a fresh sample.
-#define FRESH_SAMPLE_TIMEOUT_MS  500
-#define FRESH_SAMPLE_POLL_MS     10
-
-// Label at the bottom of the screen showing battery/USB status.
-// Created in show_hello_screen(), updated by power_status_task().
-static lv_obj_t *s_power_label;
-
-// Label above the power readout showing acceleration and the motion count.
-// Created in show_hello_screen(), updated by motion_task().
-static lv_obj_t *s_motion_label;
-
-// The task that handles IMU interrupts; the interrupt handler wakes it.
-static TaskHandle_t s_motion_task;
-
-// Label under the title showing the system time (UTC for now).
-// Created in show_hello_screen(), updated by clock_task().
-static lv_obj_t *s_clock_label;
-
 // Not full brightness: the panel boots at 100%, which is hard on the eyes and the
 // 400 mAh battery. Power management (epic #5) will own this properly.
-#define BRINGUP_BRIGHTNESS_PERCENT 60
+#define DISPLAY_BRIGHTNESS_PERCENT 60
 
 // More than enough room: six chips are expected on the bus.
 #define MAX_I2C_HITS 16
 
-// Build the hello screen. Must be called while holding the display lock.
-static void show_hello_screen(const i2c_scan_hit_t *hits, size_t hit_count)
+// ---------------------------------------------------------------------------
+// Battery: poll the power chip and post WATCH_EVENT_BATTERY_CHANGED.
+// (The AXP2101's interrupt pin isn't wired to the ESP32, so we must poll.)
+// ---------------------------------------------------------------------------
+#define BATTERY_POLL_PERIOD_MS 5000
+
+static void battery_task(void *unused)
 {
-    lv_obj_t *screen = lv_screen_active();
+    watch_battery_t last_logged = {0};
 
-    // Black background: black AMOLED pixels are switched off and cost no power.
-    lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    while (true) {
+        axp2101_status_t status;
+        if (axp2101_read_status(&status) == ESP_OK) {
+            const watch_battery_t battery = {
+                .percent       = status.battery_percent,
+                .millivolts    = status.battery_mv,
+                .charging      = status.battery_flow == AXP2101_BATTERY_CHARGING,
+                .usb_connected = status.usb_power_good,
+            };
+            watch_events_post(WATCH_EVENT_BATTERY_CHANGED, &battery, sizeof(battery));
 
-    lv_obj_t *title = lv_label_create(screen);
-    lv_label_set_text(title, "PlonkWatch");
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_48, 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(0xFF8C1A), 0);  // warm orange
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 60);
-
-    s_clock_label = lv_label_create(screen);
-    lv_label_set_text(s_clock_label, "--:--:--");
-    lv_obj_set_style_text_font(s_clock_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(s_clock_label, lv_color_white(), 0);
-    lv_obj_align(s_clock_label, LV_ALIGN_TOP_MID, 0, 115);
-
-    // List the I2C scan results, one chip per line.
-    char text[512];
-    int used = snprintf(text, sizeof(text), "I2C scan: %u chip(s)\n\n", (unsigned)hit_count);
-    for (size_t i = 0; i < hit_count && i < MAX_I2C_HITS && used < (int)sizeof(text); i++) {
-        used += snprintf(text + used, sizeof(text) - used, "0x%02X  %s\n",
-                         hits[i].address, hits[i].likely_chip);
+            // Log only when something you'd notice changes, not every 5 s.
+            if (battery.percent != last_logged.percent || battery.charging != last_logged.charging ||
+                battery.usb_connected != last_logged.usb_connected) {
+                ESP_LOGI(TAG, "Battery %u%% %u mV (%s) | USB %s",
+                         battery.percent, battery.millivolts,
+                         axp2101_charge_state_name(status.charge_state),
+                         battery.usb_connected ? "connected" : "unplugged");
+                last_logged = battery;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(BATTERY_POLL_PERIOD_MS));
     }
-
-    lv_obj_t *results = lv_label_create(screen);
-    lv_label_set_text(results, text);
-    lv_label_set_long_mode(results, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(results, BSP_LCD_H_RES - 40);  // 20 px margin each side
-    lv_obj_set_style_text_font(results, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(results, lv_color_white(), 0);
-    lv_obj_align(results, LV_ALIGN_TOP_MID, 0, 160);
-
-    s_power_label = lv_label_create(screen);
-    lv_label_set_text(s_power_label, "Power: reading...");
-    lv_obj_set_width(s_power_label, BSP_LCD_H_RES - 40);
-    lv_obj_set_style_text_align(s_power_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(s_power_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(s_power_label, lv_color_hex(0x7CFC9A), 0);  // soft green
-    lv_obj_align(s_power_label, LV_ALIGN_BOTTOM_MID, 0, -50);
-
-    s_motion_label = lv_label_create(screen);
-    lv_label_set_text(s_motion_label, "IMU: starting...");
-    lv_obj_set_width(s_motion_label, BSP_LCD_H_RES - 40);
-    lv_obj_set_style_text_align(s_motion_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(s_motion_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(s_motion_label, lv_color_hex(0x7EC8FF), 0);  // soft blue
-    lv_obj_align(s_motion_label, LV_ALIGN_BOTTOM_MID, 0, -125);
 }
 
-// Runs in interrupt context when IMU INT1 rises: just wake the motion task.
+// ---------------------------------------------------------------------------
+// PWR button: post WATCH_EVENT_PWR_BUTTON_PRESSED on a short press.
+// GPIO10 (SYS_OUT) is HIGH while the button is pressed (schematic: a MOSFET
+// mirrors the AXP2101's PWRON line). Holding it ~6 s still powers the watch
+// off: the AXP2101 does that by itself.
+// ---------------------------------------------------------------------------
+#define PWR_BUTTON_GPIO        GPIO_NUM_10
+#define PWR_DEBOUNCE_MS        30    // the level must still be high after this
+#define PWR_REPEAT_GUARD_MS    300   // ignore bounces/repeats closer than this
+
+static TaskHandle_t s_pwr_button_task;
+
+static void IRAM_ATTR pwr_button_isr(void *unused)
+{
+    BaseType_t higher_priority_task_woken = pdFALSE;
+    vTaskNotifyGiveFromISR(s_pwr_button_task, &higher_priority_task_woken);
+    portYIELD_FROM_ISR(higher_priority_task_woken);
+}
+
+static void pwr_button_task(void *unused)
+{
+    int64_t last_press_us = 0;
+    while (true) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(PWR_DEBOUNCE_MS));
+        const int64_t now_us = esp_timer_get_time();
+        if (gpio_get_level(PWR_BUTTON_GPIO) == 1 && now_us - last_press_us > PWR_REPEAT_GUARD_MS * 1000LL) {
+            last_press_us = now_us;
+            ESP_LOGI(TAG, "PWR button pressed");
+            watch_events_post(WATCH_EVENT_PWR_BUTTON_PRESSED, NULL, 0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Motion: the IMU wake-on-motion cycle. Bring-up version of raise-to-wake
+// (task #21): for now it only logs the orientation after each movement.
+//   idle in wake-on-motion -> INT1 fires -> confirm it was motion ->
+//   stream briefly and read the orientation -> back to wake-on-motion.
+// ---------------------------------------------------------------------------
+#define IMU_INT1_GPIO            GPIO_NUM_21   // also a deep-sleep wake pin
+#define MOTION_THRESHOLD_MG      100           // above the motor's 10-53 mg shake; tune on the wrist
+#define FRESH_SAMPLE_TIMEOUT_MS  500
+#define FRESH_SAMPLE_POLL_MS     10
+
+static TaskHandle_t s_motion_task;
+
 static void IRAM_ATTR imu_int1_isr(void *unused)
 {
     BaseType_t higher_priority_task_woken = pdFALSE;
@@ -161,21 +150,6 @@ static int stream_one_fresh_sample(qmi8658_accel_t *accel)
     return -1;
 }
 
-// Show the latest reading and motion count on the bring-up screen.
-static void show_motion(const qmi8658_accel_t *accel, unsigned motion_count)
-{
-    char text[96];
-    snprintf(text, sizeof(text), "X %5d  Y %5d  Z %5d mg\nmotion events: %u",
-             accel->x_mg, accel->y_mg, accel->z_mg, motion_count);
-    bsp_display_lock(0);
-    lv_label_set_text(s_motion_label, text);
-    bsp_display_unlock();
-}
-
-// The motion cycle (bring-up version of raise-to-wake; the real logic lives
-// in the power service, epic #5):
-//   idle in wake-on-motion -> INT1 fires -> confirm it was motion ->
-//   stream briefly and read the orientation -> back to wake-on-motion.
 static void motion_task(void *unused)
 {
     unsigned motion_count = 0;
@@ -189,63 +163,40 @@ static void motion_task(void *unused)
         uint8_t status1 = 0;
         qmi8658_check_motion(&motion, &status1);
         if (!motion) {
-            ESP_LOGI(TAG, "IMU INT1 but not motion (STATUS1=0x%02X)", status1);
             continue;
         }
         motion_count++;
 
         // Wake-on-motion publishes no samples, so stream to see the orientation.
         qmi8658_accel_t accel = {0};
-        const int fresh_after_ms = stream_one_fresh_sample(&accel);
-        if (fresh_after_ms < 0) {
-            ESP_LOGE(TAG, "Motion #%u (STATUS1=0x%02X): no fresh sample", motion_count, status1);
-        } else {
-            ESP_LOGI(TAG, "Motion #%u (STATUS1=0x%02X): X %d Y %d Z %d mg (sample %lu, fresh after %d ms)",
-                     motion_count, status1, accel.x_mg, accel.y_mg, accel.z_mg,
-                     (unsigned long)accel.sample_number, fresh_after_ms);
+        if (stream_one_fresh_sample(&accel) >= 0) {
+            ESP_LOGI(TAG, "Motion #%u: X %d Y %d Z %d mg", motion_count, accel.x_mg, accel.y_mg, accel.z_mg);
         }
-        show_motion(&accel, motion_count);
 
-        // Back to idle.
         if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {
             ESP_LOGE(TAG, "Could not re-arm wake-on-motion");
         }
     }
 }
 
-// Start the IMU, check it really samples, then arm wake-on-motion and route
-// INT1 (GPIO21) to motion_task.
-static void start_motion_sensing(void)
+// ---------------------------------------------------------------------------
+// Interrupt pins (shared setup for the PWR button and IMU INT1)
+// ---------------------------------------------------------------------------
+static esp_err_t watch_rising_edge(gpio_num_t pin, gpio_pull_mode_t pull, gpio_isr_t isr)
 {
-    if (qmi8658_init(bsp_i2c_get_handle()) != ESP_OK) {
-        ESP_LOGE(TAG, "QMI8658 init failed: no motion sensing");
-        return;
-    }
-
-    // Prove the accelerometer actually samples (see quirk 5 in qmi8658.c).
-    // Lying flat, one axis should read about +/-1000 mg (gravity).
-    qmi8658_accel_t accel = {0};
-    const int fresh_after_ms = stream_one_fresh_sample(&accel);
-    if (fresh_after_ms < 0) {
-        ESP_LOGE(TAG, "IMU: no sample within %d ms", FRESH_SAMPLE_TIMEOUT_MS);
-    } else {
-        ESP_LOGI(TAG, "IMU first sample after %d ms: X %d Y %d Z %d mg",
-                 fresh_after_ms, accel.x_mg, accel.y_mg, accel.z_mg);
-    }
-
-    xTaskCreate(motion_task, "motion", 4096, NULL, 5, &s_motion_task);
-    show_motion(&accel, 0);
-
-    // INT1 idles low and goes high on motion (we chose that polarity in the driver).
-    const gpio_config_t int1_pin = {
-        .pin_bit_mask = 1ULL << IMU_INT1_GPIO,
+    const gpio_config_t config = {
+        .pin_bit_mask = 1ULL << pin,
         .mode         = GPIO_MODE_INPUT,
         .pull_up_en   = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,  // defined level even if INT1 floats
+        .pull_down_en = (pull == GPIO_PULLDOWN_ONLY) ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
         .intr_type    = GPIO_INTR_POSEDGE,
     };
-    ESP_ERROR_CHECK(gpio_config(&int1_pin));
+    ESP_ERROR_CHECK(gpio_config(&config));
+    return gpio_isr_handler_add(pin, isr, NULL);
+}
 
+static void start_interrupt_services(void)
+{
     // The BSP has usually installed the shared GPIO interrupt service already
     // (IDF then logs an "already installed" error, which is harmless).
     const esp_err_t isr_service = gpio_install_isr_service(0);
@@ -253,41 +204,61 @@ static void start_motion_sensing(void)
         ESP_LOGE(TAG, "GPIO interrupt service failed: %s", esp_err_to_name(isr_service));
         return;
     }
-    ESP_ERROR_CHECK(gpio_isr_handler_add(IMU_INT1_GPIO, imu_int1_isr, NULL));
 
-    // Arm wake-on-motion last, so no interrupt can arrive before we're listening.
-    if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) == ESP_OK) {
-        ESP_LOGI(TAG, "Wake-on-motion armed: threshold %d mg, accel 21 Hz low-power, gyro off",
-                 MOTION_THRESHOLD_MG);
+    // PWR button: GPIO10 has an external 10 k pull-up, so no internal pull.
+    xTaskCreate(pwr_button_task, "pwr_button", 3072, NULL, 6, &s_pwr_button_task);
+    ESP_ERROR_CHECK(watch_rising_edge(PWR_BUTTON_GPIO, GPIO_FLOATING, pwr_button_isr));
+
+    // IMU: prove the accelerometer samples, then arm wake-on-motion LAST, so no
+    // interrupt can arrive before we're listening.
+    if (qmi8658_init(bsp_i2c_get_handle()) != ESP_OK) {
+        ESP_LOGE(TAG, "QMI8658 init failed: no motion sensing");
+        return;
+    }
+    qmi8658_accel_t accel = {0};
+    if (stream_one_fresh_sample(&accel) >= 0) {
+        ESP_LOGI(TAG, "IMU OK: X %d Y %d Z %d mg", accel.x_mg, accel.y_mg, accel.z_mg);
     } else {
+        ESP_LOGE(TAG, "IMU: no sample within %d ms", FRESH_SAMPLE_TIMEOUT_MS);
+    }
+    xTaskCreate(motion_task, "motion", 4096, NULL, 5, &s_motion_task);
+    // INT1 idles low and goes high on motion; pull down so it never floats.
+    ESP_ERROR_CHECK(watch_rising_edge(IMU_INT1_GPIO, GPIO_PULLDOWN_ONLY, imu_int1_isr));
+    if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {
         ESP_LOGE(TAG, "Wake-on-motion setup failed");
     }
 }
 
-// Once a second: show the local time on screen (timezone set by timekeeping).
-// Bring-up only. The real watch face arrives with the app framework (epic #4).
-static void clock_task(void *unused)
+// ---------------------------------------------------------------------------
+// Developer console (tools/set_watch_time.py): set time/timezone, then tell
+// everyone via WATCH_EVENT_TIME_SYNCED.
+// ---------------------------------------------------------------------------
+static esp_err_t console_set_time(time_t utc_seconds)
 {
-    char text[24];
-    while (true) {
-        const time_t now = time(NULL);
-        struct tm local;
-        localtime_r(&now, &local);
-        strftime(text, sizeof(text), "%H:%M:%S %Z", &local);
-
-        bsp_display_lock(0);
-        lv_label_set_text(s_clock_label, text);
-        bsp_display_unlock();
-
-        vTaskDelay(pdMS_TO_TICKS(CLOCK_REFRESH_PERIOD_MS));
+    const esp_err_t err = timekeeping_set_utc(utc_seconds);
+    if (err == ESP_OK) {
+        watch_events_post(WATCH_EVENT_TIME_SYNCED, NULL, 0);
     }
+    return err;
 }
 
-// What the developer console's commands do (tools/set_watch_time.py).
+static esp_err_t console_set_timezone(const char *posix_tz)
+{
+    const esp_err_t err = timekeeping_set_timezone(posix_tz);
+    if (err == ESP_OK) {
+        watch_events_post(WATCH_EVENT_TIME_SYNCED, NULL, 0);
+    }
+    return err;
+}
+
 static const dev_console_callbacks_t CONSOLE_CALLBACKS = {
-    .set_time     = timekeeping_set_utc,
-    .set_timezone = timekeeping_set_timezone,
+    .set_time     = console_set_time,
+    .set_timezone = console_set_timezone,
 };
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
 
 // NVS (key/value storage in flash) holds settings such as the timezone.
 // If the partition is full or from an older layout, erase it and start fresh.
@@ -302,79 +273,40 @@ static void init_settings_storage(void)
     ESP_ERROR_CHECK(err);
 }
 
-// Every few seconds: read the AXP2101, log it, and show it on screen.
-// Bring-up only. The real version lives in the power service (epic #5).
-static void power_status_task(void *unused)
-{
-    char text[160];
-
-    while (true) {
-        axp2101_status_t status;
-        if (axp2101_read_status(&status) == ESP_OK) {
-            ESP_LOGI(TAG, "Battery %u%% %u mV (%s, %s) | USB %s %u mV | system %u mV | battery %s",
-                     status.battery_percent, status.battery_mv,
-                     axp2101_charge_state_name(status.charge_state),
-                     axp2101_battery_flow_name(status.battery_flow),
-                     status.usb_power_good ? "good" : "absent", status.usb_mv,
-                     status.system_mv,
-                     status.battery_present ? "present" : "NOT detected");
-
-            snprintf(text, sizeof(text), "Battery %u%%  %.2f V\n%s\nUSB %s",
-                     status.battery_percent, status.battery_mv / 1000.0,
-                     axp2101_charge_state_name(status.charge_state),
-                     status.usb_power_good ? "connected" : "unplugged");
-        } else {
-            snprintf(text, sizeof(text), "Power chip read failed");
-        }
-
-        bsp_display_lock(0);
-        lv_label_set_text(s_power_label, text);
-        bsp_display_unlock();
-
-        vTaskDelay(pdMS_TO_TICKS(POWER_STATUS_PERIOD_MS));
-    }
-}
-
 void app_main(void)
 {
-    ESP_LOGI(TAG, "PlonkWatch bring-up starting");
+    ESP_LOGI(TAG, "PlonkWatch starting");
 
+    // 1. Settings storage and the event bus.
     init_settings_storage();
+    ESP_ERROR_CHECK(watch_events_init());
 
-    // Display + touch. This also brings up the shared I2C bus (the touch chip
-    // lives on it), so the touch controller is out of reset before we scan.
+    // 2. Display + touch. This also brings up the shared I2C bus.
     if (bsp_display_start() == NULL) {
         ESP_LOGE(TAG, "Display failed to start: stopping here");
         return;
     }
-    ESP_ERROR_CHECK(bsp_display_brightness_set(BRINGUP_BRIGHTNESS_PERCENT));
+    ESP_ERROR_CHECK(bsp_display_brightness_set(DISPLAY_BRIGHTNESS_PERCENT));
 
-    // The BSP owns the bus; we only borrow its handle. Probes are thread-safe
-    // with LVGL's touch polling (the IDF I2C master driver locks the bus).
     i2c_scan_hit_t hits[MAX_I2C_HITS];
-    size_t hit_count = i2c_scan_bus(bsp_i2c_get_handle(), hits, MAX_I2C_HITS);
+    i2c_scan_bus(bsp_i2c_get_handle(), hits, MAX_I2C_HITS);   // logs what it finds
 
-    bsp_display_lock(0);  // 0 = wait as long as it takes
-    show_hello_screen(hits, hit_count);
-    bsp_display_unlock();
-
-    ESP_LOGI(TAG, "Bring-up screen is up");
-
-    // Power chip: attach our driver to the same shared bus.
+    // 3 + 4. Drivers, services and the bring-up services that post events.
     if (axp2101_init(bsp_i2c_get_handle()) == ESP_OK) {
-        xTaskCreate(power_status_task, "power_status", 4096, NULL, 5, NULL);
+        xTaskCreate(battery_task, "battery", 4096, NULL, 4, NULL);
     } else {
         ESP_LOGE(TAG, "AXP2101 init failed: no battery readout");
     }
 
-    // Real-time clock + timekeeping: load the time and timezone, then show it.
-    if (pcf85063_init(bsp_i2c_get_handle()) == ESP_OK && timekeeping_init() == ESP_OK) {
-        xTaskCreate(clock_task, "clock", 3072, NULL, 5, NULL);
-        dev_console_start(&CONSOLE_CALLBACKS);
-    } else {
-        ESP_LOGE(TAG, "PCF85063 init failed: no clock");
+    if (pcf85063_init(bsp_i2c_get_handle()) != ESP_OK || timekeeping_init() != ESP_OK) {
+        ESP_LOGE(TAG, "Clock init failed");
     }
 
-    // Motion sensor: wake-on-motion + live acceleration readout.
-    start_motion_sensing();
+    start_interrupt_services();
+
+    // 5. Developer console.
+    dev_console_start(&CONSOLE_CALLBACKS);
+
+    // 6. The app manager takes over the screen.
+    app_manager_start(HOME_APP, WATCH_APPS, WATCH_APP_COUNT);
 }
