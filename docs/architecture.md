@@ -69,16 +69,16 @@ Rejected phone-link options:
  └───────────────────────────────────────────────────────────────┘
 ```
 
-**Planned layout:**
+**Layout** (the parts marked *planned* don't exist yet):
 
 | Folder | Holds |
 |---|---|
-| `main/` | The boot sequence only: start the services, open the watch face |
-| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. |
-| `apps/<app>/` | One folder per app |
-| `test/host/` | Unit tests for pure-logic code, run on the PC |
+| `main/` | The boot sequence, plus the developer console and some temporary bring-up services (battery poller, PWR button, motion cycle) until they move into `components/power` (epic #5) |
+| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. Today: `board` (chip drivers), `timekeeping`, `watch_core` (the app framework). |
+| `apps/` | **All apps, as one component**: `apps/<app>/` per app, plus `app_list.c` (the list) and `CMakeLists.txt`. Today: `watchface`, `system_info`. |
+| `test/host/` | *Planned:* unit tests for pure-logic code, run on the PC |
 | `tools/` | PC-side developer tools (e.g. `set_watch_time.py`, which sets the clock over USB) |
-| `docs/` | This file, `hardware.md`, and later `adding-an-app.md` |
+| `docs/` | This file, `hardware.md`, and `adding-an-app.md` |
 
 **Dependencies only point downward.** Apps use services; services use the board layer; nothing
 below knows about anything above.
@@ -106,31 +106,46 @@ That's what lets us swap the phone protocol, or add iPhone support later, by tou
 | `BATTERY_CHANGED` | power | New battery %, voltage or charging state |
 | `SCREEN_ON` / `SCREEN_OFF` | power | Apps should pause or resume animations |
 | `WRIST_RAISED` | power | The IMU saw a raise gesture |
+| `PWR_BUTTON_PRESSED` | power (bring-up: `main.c`) | A short press of PWR. The app manager uses it to go home. |
+
+Defined in `components/watch_core/include/watch_events.h`. `BATTERY_CHANGED` carries a
+`watch_battery_t`, and the bus remembers the last one (`watch_events_last_battery()`), so a
+newly opened app can show the battery straight away.
 
 ### Rule 2: one app interface
 Every app provides one of these:
 
 ```c
-// One per app, in apps/<name>/<name>_app.c
+// One per app, in apps/<name>/<name>_app.c (see watch_app.h)
 typedef struct {
     const char *name;                  // shown in the launcher
-    const lv_image_dsc_t *icon;        // launcher icon
-    void (*on_open)(lv_obj_t *screen); // build the UI onto this screen
-    void (*on_close)(void);            // free anything on_open allocated
+    const char *icon;                  // an LV_SYMBOL_* glyph (image icons can come later)
+    void (*on_open)(lv_obj_t *screen); // build the UI onto this fresh screen
+    void (*on_close)(void);            // stop timers, unsubscribe events, forget widgets
 } watch_app_t;
 ```
 
+Step-by-step guide with a template: [adding-an-app.md](adding-an-app.md).
+
 ### Rule 3: the app list is explicit
-`apps/app_list.c` is a plain array of `watch_app_t` pointers, and adding an app means adding one line.
+`apps/app_list.c` is a plain array of `watch_app_t` pointers. Adding an app means: its `.c` file
+in `apps/CMakeLists.txt`, plus two lines in `app_list.c` (declare it, list it).
 
 There's no linker-section or constructor magic: an obvious list beats a clever one, and the
 order of the array is the order in the launcher.
 
 ### Rule 4: LVGL only under the display lock
-Only touch LVGL while holding `bsp_display_lock()`.
+Only touch LVGL while holding the display lock. Apps use `watch_ui_lock()` /
+`watch_ui_unlock()` (`watch_core`, a thin wrapper over the BSP's lock), so they don't depend
+on the BSP directly.
 
 - BLE and sensor tasks **never** call LVGL. They post events.
-- UI event handlers take the lock, update the UI, and release it.
+- App code in the LVGL task (`on_open`, `on_close`, `lv_timer` and widget callbacks) already
+  holds the lock.
+- Event-bus handlers take the lock, **check their widgets still exist** (the app may have
+  closed), update, and release.
+- The lock is recursive (`esp_lvgl_port` uses a recursive mutex, verified), so nested
+  locking is safe.
 
 ### Rule 5: one I²C bus, owned by the BSP
 Every chip driver attaches to `bsp_i2c_get_handle()`. Never create a second bus on GPIO14/15.

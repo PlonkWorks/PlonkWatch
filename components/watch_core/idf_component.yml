@@ -1,0 +1,9 @@
+## watch_core's own dependencies (same versions as main/idf_component.yml).
+dependencies:
+  # Apps include watch_app.h, which uses LVGL types, so LVGL is public here.
+  lvgl/lvgl:
+    version: "9.5.0"
+    public: true
+  # For bsp_display_lock()/unlock().
+  waveshare/esp32_s3_touch_amoled_2_06:
+    version: "^2.0.0"
