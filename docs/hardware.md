@@ -1,7 +1,7 @@
 # Hardware Reference: Waveshare ESP32-S3-Touch-AMOLED-2.06
 
 This file is the hardware ground truth for **PlonkWatch**. It's written for humans and
-for future LLM sessions. Read it before touching pins, drivers, sleep modes, or the case.
+for future LLM sessions. Read it before touching pins, drivers, or sleep modes.
 
 - **Board:** Waveshare ESP32-S3-Touch-AMOLED-2.06 (SKU 31957; the `-EN` variant is SKU 31958)
 - **Compiled:** 2026-11-13, from the official Waveshare docs (main page plus the Arduino,
@@ -216,10 +216,13 @@ Gotchas:
 
 ---
 
-## 9. Mechanical / enclosure
+## 9. Mechanical / case
 
+- **The watch ships with its own case and straps** (confirmed by Aaron, 2026-11-13), so no
+  custom enclosure is planned.
 - Case screws: **KM1.7 × 5**.
-- **Waveshare provides no 3D files** for the enclosure. Any custom case is ours to model.
+- Waveshare provides **no 3D files** for the case. That only matters if we ever design an
+  accessory that fits it (a charging stand, for example).
 - Dimensional drawing (PDF, not yet read):
   https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.06/Esp32-s3-touch-amoled-2_06_dimensions.pdf
 - **Not waterproof.**
@@ -257,6 +260,6 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 - [ ] Is there really no vibration motor? (check the schematic)
 - [ ] What, if anything, is on GPIO18, 22–37, 47, 48? (check the schematic)
 - [ ] microSD: SPI or SD_MMC 1-bit wiring? (check the schematic)
-- [ ] AXP2101 charge current, and the exact battery cell dimensions (needed for the case)
+- [ ] AXP2101 charge current
 - [ ] How the BSP handles the 22 px display column offset
 - [ ] Board outline and button positions (read the dimensional drawing PDF)
