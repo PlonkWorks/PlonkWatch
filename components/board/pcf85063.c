@@ -16,11 +16,18 @@ static const char *TAG = "pcf85063";
 // Registers (datasheet 8.1, Table 5)
 // ---------------------------------------------------------------------------
 #define REG_CONTROL_1          0x00  // 8.2.1
+#define REG_CONTROL_2          0x01  // 8.2.2
 #define REG_SECONDS            0x04  // 8.3.1, first of the 7 time registers (04h-0Ah)
 #define TIME_REGISTER_COUNT    7     // seconds, minutes, hours, days, weekdays, months, years
 
 // Control_1 bits
 #define CONTROL_1_12_HOUR_MODE (1 << 1)  // 0 = 24-hour mode (the default, and what we use)
+
+// Control_2 fields (8.2.2, Table 9 and Table 11)
+#define CONTROL_2_ALARM_FLAG       (1 << 6)  // AF: write 0 clears it, write 1 leaves it unchanged
+#define CONTROL_2_TIMER_FLAG       (1 << 3)  // TF: same "write 1 = unchanged" rule (8.2.2.1)
+#define CONTROL_2_CLKOUT_MASK      0x07      // COF[2:0]
+#define CONTROL_2_CLKOUT_OFF       0x07      // COF = 111: CLKOUT disabled, pin held LOW
 
 // Seconds register bit 7: "oscillator stop" (8.3.1.1). 1 = time can't be trusted.
 #define SECONDS_OSCILLATOR_STOPPED (1 << 7)
@@ -107,6 +114,28 @@ esp_err_t pcf85063_init(i2c_master_bus_handle_t bus)
         const uint8_t fixed = control_1 & ~CONTROL_1_12_HOUR_MODE;
         ESP_RETURN_ON_ERROR(write_registers(REG_CONTROL_1, &fixed, 1), TAG, "write Control_1");
     }
+
+    // Turn off the CLKOUT pin. It outputs 32.768 kHz from power-on, but on this
+    // board it's not connected to anything (schematic V1.0: pin 9 is marked
+    // no-connect). Off, the chip draws ~0.2 uA instead of ~3.8 uA (datasheet
+    // Fig 27, 3.3 V); that matters because this chip runs from the battery even
+    // while the watch is powered off.
+    //
+    // The alarm (AF) and timer (TF) flags in the same register are cleared by
+    // writing 0 and left alone by writing 1 (8.2.2.1), so we always write them
+    // as 1: a flag that happens to fire mid-update can't get wiped.
+    uint8_t control_2;
+    ESP_RETURN_ON_ERROR(read_registers(REG_CONTROL_2, &control_2, 1), TAG, "read Control_2");
+    if ((control_2 & CONTROL_2_CLKOUT_MASK) != CONTROL_2_CLKOUT_OFF) {
+        const uint8_t wanted = (control_2 & ~CONTROL_2_CLKOUT_MASK) | CONTROL_2_CLKOUT_OFF |
+                               CONTROL_2_ALARM_FLAG | CONTROL_2_TIMER_FLAG;
+        ESP_RETURN_ON_ERROR(write_registers(REG_CONTROL_2, &wanted, 1), TAG, "write Control_2");
+    }
+    uint8_t check;
+    ESP_RETURN_ON_ERROR(read_registers(REG_CONTROL_2, &check, 1), TAG, "re-read Control_2");
+    ESP_LOGI(TAG, "CLKOUT %s (Control_2: 0x%02X -> 0x%02X)",
+             (check & CONTROL_2_CLKOUT_MASK) == CONTROL_2_CLKOUT_OFF ? "off" : "STILL ON",
+             control_2, check);
 
     ESP_LOGI(TAG, "Ready at 0x%02X", PCF85063_I2C_ADDRESS);
     return ESP_OK;

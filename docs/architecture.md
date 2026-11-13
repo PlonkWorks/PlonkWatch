@@ -171,8 +171,15 @@ a store) gets host-side unit tests.
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
   deep sleep only **PWR (GPIO10)** and the **IMU (GPIO21)** can wake the watch, because the S3's
   deep-sleep wake pins are GPIO0–21 (verified; see hardware.md section 5).
-- **Biggest unknown:** how much current the watch draws idle while BLE stays connected. It's
-  measured in Phase 1 (epic #5) before the battery target is fixed.
+- **Biggest unknown:** how much current the watch draws idle while BLE stays connected. The
+  schematic confirms **no 32.768 kHz crystal on the ESP32**, so BLE light sleep has to run
+  from the internal RC oscillator or keep the 40 MHz crystal on. It's measured in Phase 1
+  (epic #5) before the battery target is fixed.
+- **Rail switching** (from the schematic's rail map, hardware.md section 5): ALDO1 = audio,
+  ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. These are the knobs
+  for deeper power saving. Each one is a deliberate, tested decision, never a default.
+- **Power-chip events must be polled:** the AXP2101's IRQ pin isn't wired to the ESP32.
+  Short PWR presses are visible directly on GPIO10.
 
 ---
 
