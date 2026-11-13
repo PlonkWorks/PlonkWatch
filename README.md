@@ -16,18 +16,26 @@ idf.py -p /dev/ttyACM0 build flash monitor         # Ctrl+] quits the monitor
 ```
 
 The first build downloads the Waveshare BSP and LVGL from the ESP Component Registry, so it
-needs network access.
+needs network access. Before reflashing someone else's watch, see "Factory firmware backup &
+restore" in the hardware doc.
 
-## Setting the clock (development)
+## Setting the clock and timezone (development)
 
-Until the phone can set the time, set it from the PC over the same USB cable:
+Until the phone can do it, set both from the PC over the same USB cable:
 
 ```bash
-python tools/set_watch_time.py            # port defaults to /dev/ttyACM0
+python tools/set_watch_time.py                  # PC's time + PC's timezone
+python tools/set_watch_time.py --tz UTC0        # a different timezone (POSIX TZ string)
+python tools/set_watch_time.py --no-tz          # time only
 ```
 
-It sends the PC's UTC time at the start of a second and prints the watch's reply
-(`settime: OK ...`). The time lives in the watch's battery-backed clock chip, so it survives
-resets, reflashing and power-offs: you normally only need to do this once. Check the PC is
-NTP-synced first (`timedatectl`). Before reflashing someone else's watch, see "Factory firmware backup &
-restore" in the hardware doc.
+It sends the PC's time at the start of a second, then the PC's timezone (read from
+`/etc/localtime`, daylight-saving rules included, e.g. `PST8PDT,M3.2.0,M11.1.0`), and prints
+the watch's replies (`settime: OK ...`, `settz: OK ...`). Check the PC is NTP-synced first
+(`timedatectl`).
+
+You normally only need to do this once:
+- **The time** lives in the battery-backed clock chip, so it survives resets, reflashing and
+  power-offs.
+- **The timezone** is saved in the watch's settings storage (NVS), so it survives resets and
+  ordinary reflashing. An `idf.py erase-flash` wipes it.
