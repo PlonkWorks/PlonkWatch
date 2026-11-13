@@ -1,185 +1,0 @@
-Adding "flash"'s dependency "all" to list of commands with default set of options.
-Executing action: all (aliases: build)
-Running ninja in directory /home/plonk/Projects/Hardware/PlonkWatch/build
-Executing "ninja all"...
-[0/1] Re-running CMake...
--- Component directory /home/plonk/.espressif/v6.0.2/esp-idf/components/mqtt does not contain a CMakeLists.txt file. No component will be added
--- Minimal build - OFF
--- Building ESP-IDF components for target esp32s3
-NOTE: Processing 12 dependencies:
-NOTE: [1/12] espressif/cmake_utilities (0.5.3)
-NOTE: [2/12] espressif/esp_codec_dev (1.5.11)
-NOTE: [3/12] espressif/esp_io_expander (1.2.1)
-NOTE: [4/12] espressif/esp_lcd_panel_io_additions (1.0.1~1)
-NOTE: [5/12] espressif/esp_lcd_touch (1.2.1)
-NOTE: [6/12] espressif/esp_lcd_touch_ft5x06 (1.1.1)
-NOTE: [7/12] espressif/esp_lvgl_port (2.9.0)
-NOTE: [8/12] espressif/usb (1.5.0)
-NOTE: [9/12] lvgl/lvgl (9.5.0)
-NOTE: [10/12] waveshare/esp32_s3_touch_amoled_2_06 (2.0.0)
-NOTE: [11/12] waveshare/esp_lcd_sh8601 (2.0.0)
-NOTE: [12/12] idf (6.0.2)
--- ESP-TEE is currently supported only on the esp32c6;esp32h2;esp32c5;esp32c61 SoCs
--- KCONFIG_REPORT_VERBOSITY not set, using default
--- Project sdkconfig file /home/plonk/Projects/Hardware/PlonkWatch/sdkconfig
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/bt/host/nimble/Kconfig.in:1421: BT_NIMBLE_MESH_PROVISIONER: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/fatfs/Kconfig:230: FATFS_PRINT_LLI: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/fatfs/Kconfig:235: FATFS_PRINT_FLOAT: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/bt/sdkconfig.rename.esp32s3:4: duplicate rename mapping for CONFIG_BT_NIMBLE_COEX_PHY_CODED_TX_RX_TLIM_EN: previous target CONFIG_BT_LE_COEX_PHY_CODED_TX_RX_TLIM_EN, new target CONFIG_BT_CTRL_COEX_PHY_CODED_TX_RX_TLIM_EN - last mapping is used
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/bt/sdkconfig.rename.esp32s3:5: duplicate rename mapping for CONFIG_BT_NIMBLE_COEX_PHY_CODED_TX_RX_TLIM_DIS: previous target CONFIG_BT_LE_COEX_PHY_CODED_TX_RX_TLIM_DIS, new target CONFIG_BT_CTRL_COEX_PHY_CODED_TX_RX_TLIM_DIS - last mapping is used
-Loading defaults file /home/plonk/Projects/Hardware/PlonkWatch/sdkconfig.defaults...
-NOTE: Kconfig parser version: 1
-NOTE: Kconfig defaults policy: use sdkconfig
-NOTE: Status: Finished successfully
--- Compiler supported targets: xtensa-esp-elf
--- Detecting C compiler ABI info
--- Detecting C compiler ABI info - done
--- Detecting CXX compiler ABI info
--- Detecting CXX compiler ABI info - done
--- Detecting C compiler ABI info
--- Detecting C compiler ABI info - done
--- Detecting CXX compiler ABI info
--- Detecting CXX compiler ABI info - done
--- App "plonkwatch" version: e763d81
--- Setting up mbedtls configuration
--- Linkage type is PUBLIC
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_wdt/esp32s3/rom.wdt.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_system/ld/esp32s3/memory.ld.in
---   -> Preprocessing .in script: /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_system/ld/esp32s3/memory.ld.in
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_system/ld/esp32s3/sections.ld.in
---   -> Preprocessing .in script: /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_system/ld/esp32s3/sections.ld.in
---   -> Applying ldgen processing: /home/plonk/Projects/Hardware/PlonkWatch/build/esp-idf/esp_system/ld/sections.ld.in
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.api.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.bt_funcs.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.libgcc.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.version.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ble_master.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ble_50.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ble_smp.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ble_dtm.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ble_test.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.ble_scan.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom/esp32s3/ld/esp32s3.rom.libc.ld
--- Adding linker script /home/plonk/.espressif/v6.0.2/esp-idf/components/soc/esp32s3/ld/esp32s3.peripherals.ld
--- LVGL version: 9.5.0
--- ESP_LCD_PANEL_IO_ADDITIONS: 1.0.1
--- ESP_LCD_SH8601: 2.0.0
--- Component idf::esp_trace will be linked with -Wl,--whole-archive
--- Components: app_trace app_update bootloader bootloader_support bt cmock console cxx driver efuse esp-tls esp_adc esp_app_format esp_blockdev esp_blockdev_util esp_bootloader_format esp_coex esp_common esp_driver_ana_cmpr esp_driver_bitscrambler esp_driver_cam esp_driver_dac esp_driver_dma esp_driver_gpio esp_driver_gptimer esp_driver_i2c esp_driver_i2s esp_driver_i3c esp_driver_isp esp_driver_jpeg esp_driver_ledc esp_driver_mcpwm esp_driver_parlio esp_driver_pcnt esp_driver_ppa esp_driver_rmt esp_driver_sd_intf esp_driver_sdio esp_driver_sdm esp_driver_sdmmc esp_driver_sdspi esp_driver_spi esp_driver_touch_sens esp_driver_tsens esp_driver_twai esp_driver_uart esp_driver_usb_serial_jtag esp_eth esp_event esp_gdbstub esp_hal_ana_cmpr esp_hal_ana_conv esp_hal_cam esp_hal_clock esp_hal_dma esp_hal_gpio esp_hal_gpspi esp_hal_i2c esp_hal_i2s esp_hal_ieee802154 esp_hal_jpeg esp_hal_lcd esp_hal_ledc esp_hal_mcpwm esp_hal_mspi esp_hal_parlio esp_hal_pcnt esp_hal_pmu esp_hal_ppa esp_hal_rmt esp_hal_rtc_timer esp_hal_sd esp_hal_security esp_hal_timg esp_hal_touch_sens esp_hal_twai esp_hal_uart esp_hal_usb esp_hal_wdt esp_hid esp_http_client esp_http_server esp_https_ota esp_https_server esp_hw_support esp_lcd esp_libc esp_local_ctrl esp_mm esp_netif esp_netif_stack esp_partition esp_phy esp_pm esp_psram esp_ringbuf esp_rom esp_security esp_stdio esp_system esp_timer esp_trace esp_usb_cdc_rom_console esp_wifi espcoredump espressif__cmake_utilities espressif__esp_codec_dev espressif__esp_io_expander espressif__esp_lcd_panel_io_additions espressif__esp_lcd_touch espressif__esp_lcd_touch_ft5x06 espressif__esp_lvgl_port espressif__usb esptool_py fatfs freertos hal heap http_parser idf_test ieee802154 log lvgl__lvgl lwip main mbedtls nvs_flash nvs_sec_provider openthread partition_table perfmon protobuf-c protocomm pthread rt sdmmc soc spi_flash spiffs tcp_transport ulp unity vfs waveshare__esp32_s3_touch_amoled_2_06 waveshare__esp_lcd_sh8601 wear_levelling wpa_supplicant xtensa
--- Component paths: /home/plonk/.espressif/v6.0.2/esp-idf/components/app_trace /home/plonk/.espressif/v6.0.2/esp-idf/components/app_update /home/plonk/.espressif/v6.0.2/esp-idf/components/bootloader /home/plonk/.espressif/v6.0.2/esp-idf/components/bootloader_support /home/plonk/.espressif/v6.0.2/esp-idf/components/bt /home/plonk/.espressif/v6.0.2/esp-idf/components/cmock /home/plonk/.espressif/v6.0.2/esp-idf/components/console /home/plonk/.espressif/v6.0.2/esp-idf/components/cxx /home/plonk/.espressif/v6.0.2/esp-idf/components/driver /home/plonk/.espressif/v6.0.2/esp-idf/components/efuse /home/plonk/.espressif/v6.0.2/esp-idf/components/esp-tls /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_adc /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_app_format /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_blockdev /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_blockdev_util /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_bootloader_format /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_coex /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_common /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_ana_cmpr /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_bitscrambler /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_cam /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_dac /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_dma /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_gpio /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_gptimer /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_i2c /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_i2s /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_i3c /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_isp /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_jpeg /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_ledc /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_mcpwm /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_parlio /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_pcnt /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_ppa /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_rmt /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_sd_intf /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_sdio /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_sdm /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_sdmmc /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_sdspi /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_spi /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_touch_sens /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_tsens /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_twai /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_uart /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_driver_usb_serial_jtag /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_eth /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_event /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_gdbstub /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_ana_cmpr /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_ana_conv /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_cam /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_clock /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_dma /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_gpio /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_gpspi /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_i2c /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_i2s /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_ieee802154 /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_jpeg /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_lcd /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_ledc /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_mcpwm /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_mspi /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_parlio /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_pcnt /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_pmu /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_ppa /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_rmt /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_rtc_timer /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_sd /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_security /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_timg /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_touch_sens /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_twai /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_uart /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_usb /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hal_wdt /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hid /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_http_client /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_http_server /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_https_ota /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_https_server /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_hw_support /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_lcd /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_libc /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_local_ctrl /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_mm /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_netif /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_netif_stack /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_partition /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_phy /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_pm /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_psram /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_ringbuf /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_rom /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_security /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_stdio /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_system /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_timer /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_trace /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_usb_cdc_rom_console /home/plonk/.espressif/v6.0.2/esp-idf/components/esp_wifi /home/plonk/.espressif/v6.0.2/esp-idf/components/espcoredump /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__cmake_utilities /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__esp_codec_dev /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__esp_io_expander /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__esp_lcd_panel_io_additions /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__esp_lcd_touch /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__esp_lcd_touch_ft5x06 /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__esp_lvgl_port /home/plonk/Projects/Hardware/PlonkWatch/managed_components/espressif__usb /home/plonk/.espressif/v6.0.2/esp-idf/components/esptool_py /home/plonk/.espressif/v6.0.2/esp-idf/components/fatfs /home/plonk/.espressif/v6.0.2/esp-idf/components/freertos /home/plonk/.espressif/v6.0.2/esp-idf/components/hal /home/plonk/.espressif/v6.0.2/esp-idf/components/heap /home/plonk/.espressif/v6.0.2/esp-idf/components/http_parser /home/plonk/.espressif/v6.0.2/esp-idf/components/idf_test /home/plonk/.espressif/v6.0.2/esp-idf/components/ieee802154 /home/plonk/.espressif/v6.0.2/esp-idf/components/log /home/plonk/Projects/Hardware/PlonkWatch/managed_components/lvgl__lvgl /home/plonk/.espressif/v6.0.2/esp-idf/components/lwip /home/plonk/Projects/Hardware/PlonkWatch/main /home/plonk/.espressif/v6.0.2/esp-idf/components/mbedtls /home/plonk/.espressif/v6.0.2/esp-idf/components/nvs_flash /home/plonk/.espressif/v6.0.2/esp-idf/components/nvs_sec_provider /home/plonk/.espressif/v6.0.2/esp-idf/components/openthread /home/plonk/.espressif/v6.0.2/esp-idf/components/partition_table /home/plonk/.espressif/v6.0.2/esp-idf/components/perfmon /home/plonk/.espressif/v6.0.2/esp-idf/components/protobuf-c /home/plonk/.espressif/v6.0.2/esp-idf/components/protocomm /home/plonk/.espressif/v6.0.2/esp-idf/components/pthread /home/plonk/.espressif/v6.0.2/esp-idf/components/rt /home/plonk/.espressif/v6.0.2/esp-idf/components/sdmmc /home/plonk/.espressif/v6.0.2/esp-idf/components/soc /home/plonk/.espressif/v6.0.2/esp-idf/components/spi_flash /home/plonk/.espressif/v6.0.2/esp-idf/components/spiffs /home/plonk/.espressif/v6.0.2/esp-idf/components/tcp_transport /home/plonk/.espressif/v6.0.2/esp-idf/components/ulp /home/plonk/.espressif/v6.0.2/esp-idf/components/unity /home/plonk/.espressif/v6.0.2/esp-idf/components/vfs /home/plonk/Projects/Hardware/PlonkWatch/managed_components/waveshare__esp32_s3_touch_amoled_2_06 /home/plonk/Projects/Hardware/PlonkWatch/managed_components/waveshare__esp_lcd_sh8601 /home/plonk/.espressif/v6.0.2/esp-idf/components/wear_levelling /home/plonk/.espressif/v6.0.2/esp-idf/components/wpa_supplicant /home/plonk/.espressif/v6.0.2/esp-idf/components/xtensa
--- Configuring done (12.3s)
--- Generating done (0.8s)
--- Build files have been written to: /home/plonk/Projects/Hardware/PlonkWatch/build
-[1/10] Building C object esp-idf/esp_app_format/CMakeFiles/__idf_esp_app_format.dir/esp_app_desc.c.obj
-[2/10] Linking C static library esp-idf/esp_app_format/libesp_app_format.a
-[3/10] Performing build step for 'bootloader'
-[1/1] cd /home/plonk/Projects/Hardware/PlonkWatch/build/bootloader && /home/plonk/.espressif/tools/python/v6.0.2/venv/bin/python /home/plonk/.espressif/v6.0.2/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x0 /home/plonk/Projects/Hardware/PlonkWatch/build/bootloader/bootloader.bin
-Bootloader binary size 0x5800 bytes. 0x2800 bytes (31%) free.
-[4/10] No install step for 'bootloader'
-[5/10] Completed 'bootloader'
-[6/10] Generating esp-idf/esp_system/ld/sections.ld
-NOTE: 
-/home/plonk/.espressif/v6.0.2/esp-idf/components/bt/host/nimble/Kconfig.in:1421:
-BT_NIMBLE_MESH_PROVISIONER: 'default 0' is not a valid bool value (only 'y' and 
-'n' are allowed). Value is treated as 'n'.
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/fatfs/Kconfig:230: 
-FATFS_PRINT_LLI: 'default 0' is not a valid bool value (only 'y' and 'n' are 
-allowed). Value is treated as 'n'.
-NOTE: /home/plonk/.espressif/v6.0.2/esp-idf/components/fatfs/Kconfig:235: 
-FATFS_PRINT_FLOAT: 'default 0' is not a valid bool value (only 'y' and 'n' are 
-allowed). Value is treated as 'n'.
-[7/10] Linking CXX executable plonkwatch.elf
-[8/10] Generating binary image from built executable
-esptool v5.3.1
-Creating ESP32-S3 image...
-Merged 3 ELF sections.
-Successfully created ESP32-S3 image.
-Generated /home/plonk/Projects/Hardware/PlonkWatch/build/plonkwatch.bin
-[9/10] cd /home/plonk/Projects/Hardware/PlonkWatch/build && /home/plonk/.espressif/tools/python/v6.0.2/venv/bin/python /home/plonk/.espressif/v6.0.2/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app /home/plonk/Projects/Hardware/PlonkWatch/build/partition_table/partition-table.bin /home/plonk/Projects/Hardware/PlonkWatch/build/plonkwatch.bin
-plonkwatch.bin binary size 0xa9bd0 bytes. Smallest app partition is 0x800000 bytes. 0x756430 bytes (92%) free.
-Executing action: flash
-Running ninja in directory /home/plonk/Projects/Hardware/PlonkWatch/build
-Executing "ninja flash"...
-[1/5] cd /home/plonk/Projects/Hardware/PlonkWatch/build && /home/plonk/.espressif/tools/python/v6.0.2/venv/bin/python /home/plonk/.espressif/v6.0.2/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app /home/plonk/Projects/Hardware/PlonkWatch/build/partition_table/partition-table.bin /home/plonk/Projects/Hardware/PlonkWatch/build/plonkwatch.bin
-plonkwatch.bin binary size 0xa9bd0 bytes. Smallest app partition is 0x800000 bytes. 0x756430 bytes (92%) free.
-[2/5] Performing build step for 'bootloader'
-[1/1] cd /home/plonk/Projects/Hardware/PlonkWatch/build/bootloader && /home/plonk/.espressif/tools/python/v6.0.2/venv/bin/python /home/plonk/.espressif/v6.0.2/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x0 /home/plonk/Projects/Hardware/PlonkWatch/build/bootloader/bootloader.bin
-Bootloader binary size 0x5800 bytes. 0x2800 bytes (31%) free.
-[3/5] No install step for 'bootloader'
-[4/5] Completed 'bootloader'
-[4/5] Running utility command for flash
-esptool --chip esp32s3 -p /dev/ttyACM0 -b 460800 --before=default-reset --after=hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 32MB 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0x10000 plonkwatch.bin
-esptool v5.3.1
-Serial port /dev/ttyACM0:
-Connecting...
-Connected to ESP32-S3 on /dev/ttyACM0:
-Chip type:          ESP32-S3 (QFN56) (revision v0.2)
-Features:           Wi-Fi, BT 5 (LE), Dual Core + LP Core, 240MHz, Embedded PSRAM 8MB (AP_3v3)
-Crystal frequency:  40MHz
-USB mode:           USB-Serial/JTAG
-MAC:                b8:1f:3f:d8:3a:94
-
-Uploading stub flasher...
-Running stub flasher...
-Stub flasher running.
-Changing baud rate to 460800...
-Changed.
-
-Configuring flash size...
-
-Writing 'bootloader/bootloader.bin' at 0x00000000...
-SHA digest in image updated.
-Flash will be erased from 0x00000000 to 0x00005fff...
-Compressed 22528 bytes to 14420...
-Writing at 0x00000000 [                              ]   0.0% 0/14420 bytes... 
-Writing at 0x00005800 [==============================] 100.0% 14420/14420 bytes... 
-Wrote 22528 bytes (14420 compressed) at 0x00000000 in 0.3 seconds (622.6 kbit/s).
-Verifying written data...
-Hash of data verified.
-
-Writing 'partition_table/partition-table.bin' at 0x00008000...
-Flash will be erased from 0x00008000 to 0x00008fff...
-Compressed 3072 bytes to 118...
-Writing at 0x00008000 [                              ]   0.0% 0/118 bytes... 
-Writing at 0x00008c00 [==============================] 100.0% 118/118 bytes... 
-Wrote 3072 bytes (118 compressed) at 0x00008000 in 0.0 seconds (688.4 kbit/s).
-Verifying written data...
-Hash of data verified.
-
-Writing 'plonkwatch.bin' at 0x00010000...
-Flash will be erased from 0x00010000 to 0x000b9fff...
-Compressed 695248 bytes to 416177...
-Writing at 0x00010000 [                              ]   0.0% 0/416177 bytes... 
-Writing at 0x0001c7f0 [>                             ]   3.9% 16384/416177 bytes... 
-Writing at 0x0002404f [=>                            ]   7.9% 32768/416177 bytes... 
-Writing at 0x00030f68 [==>                           ]  11.8% 49152/416177 bytes... 
-Writing at 0x00040fa5 [===>                          ]  15.7% 65536/416177 bytes... 
-Writing at 0x000467ef [====>                         ]  19.7% 81920/416177 bytes... 
-Writing at 0x0004bceb [======>                       ]  23.6% 98304/416177 bytes... 
-Writing at 0x0005135b [=======>                      ]  27.6% 114688/416177 bytes... 
-Writing at 0x000562f7 [========>                     ]  31.5% 131072/416177 bytes... 
-Writing at 0x0005b695 [=========>                    ]  35.4% 147456/416177 bytes... 
-Writing at 0x00061913 [==========>                   ]  39.4% 163840/416177 bytes... 
-Writing at 0x00066949 [===========>                  ]  43.3% 180224/416177 bytes... 
-Writing at 0x0006b877 [=============>                ]  47.2% 196608/416177 bytes... 
-Writing at 0x00070fd7 [==============>               ]  51.2% 212992/416177 bytes... 
-Writing at 0x0007621e [===============>              ]  55.1% 229376/416177 bytes... 
-Writing at 0x0007b88b [================>             ]  59.1% 245760/416177 bytes... 
-Writing at 0x000814aa [=================>            ]  63.0% 262144/416177 bytes... 
-Writing at 0x00086e83 [===================>          ]  66.9% 278528/416177 bytes... 
-Writing at 0x0008ccdb [====================>         ]  70.9% 294912/416177 bytes... 
-Writing at 0x0009449a [=====================>        ]  74.8% 311296/416177 bytes... 
-Writing at 0x00099a8c [======================>       ]  78.7% 327680/416177 bytes... 
-Writing at 0x0009fdd8 [=======================>      ]  82.7% 344064/416177 bytes... 
-Writing at 0x000a5ad4 [========================>     ]  86.6% 360448/416177 bytes... 
-Writing at 0x000ab67d [==========================>   ]  90.5% 376832/416177 bytes... 
-Writing at 0x000b167b [===========================>  ]  94.5% 393216/416177 bytes... 
-Writing at 0x000b724c [============================> ]  98.4% 409600/416177 bytes... 
-Writing at 0x000b9bd0 [==============================] 100.0% 416177/416177 bytes... 
-Wrote 695248 bytes (416177 compressed) at 0x00010000 in 4.6 seconds (1222.3 kbit/s).
-Verifying written data...
-Hash of data verified.
-
-Hard resetting via RTS pin...
-Done

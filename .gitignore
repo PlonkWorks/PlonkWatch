@@ -6,7 +6,7 @@ managed_components/
 # sdkconfig is generated. Commit settings to sdkconfig.defaults instead.
 sdkconfig
 sdkconfig.old
-build.log
+*.log
 
 # --- Editor / tooling ---
 .vscode/
