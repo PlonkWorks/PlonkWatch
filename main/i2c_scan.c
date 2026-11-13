@@ -11,22 +11,21 @@ static const char *TAG = "i2c_scan";
 // How long to wait for an ACK at each address. Generous: a scan only runs at boot.
 #define PROBE_TIMEOUT_MS 50
 
-// The chips we EXPECT on this bus, with the address each one usually uses.
-// Only the AXP2101's address is stated by Waveshare. The rest are datasheet
-// defaults or other people's board configs, so this scan is what confirms them.
+// The six chips on this bus and their addresses, all confirmed by this scan on
+// real hardware (2026-11-13) and, where the schematic shows it, by the strap
+// pins on Waveshare's schematic V1.0.
 typedef struct {
     uint8_t address;
     const char *chip;
 } expected_chip_t;
 
 static const expected_chip_t EXPECTED_CHIPS[] = {
-    {0x18, "ES8311 audio codec (datasheet default)"},
-    {0x34, "AXP2101 power manager (Waveshare docs)"},
-    {0x38, "FT3168 touch (chronos-navio board profile)"},
-    {0x40, "ES7210 mic ADC (datasheet default)"},
-    {0x51, "PCF85063 RTC (datasheet: fixed address)"},
-    {0x6A, "QMI8658 IMU (SA0 low)"},
-    {0x6B, "QMI8658 IMU (SA0 high)"},
+    {0x18, "ES8311 audio codec (CE tied low)"},
+    {0x34, "AXP2101 power manager"},
+    {0x38, "FT3168 touch (inside the display module)"},
+    {0x40, "ES7210 mic ADC (AD0/AD1 tied low)"},
+    {0x51, "PCF85063 RTC (fixed address)"},
+    {0x6B, "QMI8658 IMU (SA0 tied low)"},
 };
 
 static const char *guess_chip(uint8_t address)

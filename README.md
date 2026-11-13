@@ -16,5 +16,18 @@ idf.py -p /dev/ttyACM0 build flash monitor         # Ctrl+] quits the monitor
 ```
 
 The first build downloads the Waveshare BSP and LVGL from the ESP Component Registry, so it
-needs network access. Before reflashing someone else's watch, see "Factory firmware backup &
+needs network access.
+
+## Setting the clock (development)
+
+Until the phone can set the time, set it from the PC over the same USB cable:
+
+```bash
+python tools/set_watch_time.py            # port defaults to /dev/ttyACM0
+```
+
+It sends the PC's UTC time at the start of a second and prints the watch's reply
+(`settime: OK ...`). The time lives in the watch's battery-backed clock chip, so it survives
+resets, reflashing and power-offs: you normally only need to do this once. Check the PC is
+NTP-synced first (`timedatectl`). Before reflashing someone else's watch, see "Factory firmware backup &
 restore" in the hardware doc.

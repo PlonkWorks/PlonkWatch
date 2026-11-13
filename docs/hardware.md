@@ -5,10 +5,15 @@ for future LLM sessions. Read it before touching pins, drivers, or sleep modes.
 
 - **Board:** Waveshare ESP32-S3-Touch-AMOLED-2.06 (SKU 31957; the `-EN` variant is SKU 31958)
 - **Compiled:** 2026-11-13, from the official Waveshare docs (main page plus the Arduino,
-  ESP-IDF, FAQ and Resources sub-pages). The schematic PDF has **not** been read yet.
+  ESP-IDF, FAQ and Resources sub-pages), then checked against **Waveshare's schematic V1.0**
+  (every block read at 600 dpi) and against tests on our unit.
+- ⚠ **Version mismatch:** the board's silkscreen says **Rev1.1**, but the only published
+  schematic is **V1.0**. Everything we've tested agrees with V1.0 so far, but treat
+  schematic-only facts as "very likely" rather than certain.
 - **Confidence tags used below:**
   - *(docs)*: stated on the Waveshare pages
   - *(verified)*: confirmed against another primary source (named in the text)
+  - *(schematic)*: read from Waveshare's schematic V1.0
   - **NOT STATED**: unknown. Find out; don't assume.
 
 ---
@@ -37,9 +42,15 @@ for future LLM sessions. Read it before touching pins, drivers, or sleep modes.
 
 ## 2. Full GPIO map *(docs)*
 
-GPIO22 to GPIO37, GPIO47 and GPIO48 **don't appear** in Waveshare's table. Treat them as
-unknown until the schematic is checked. GPIO18 is missing from their table too, but we found
-what's on it: the vibration motor (row below).
+**Pins not in this table are not free for us** *(schematic)*:
+- GPIO22–25 don't exist on the ESP32-S3.
+- GPIO26–32 are the SPI flash/PSRAM bus.
+- GPIO33–37 are used by the **octal PSRAM** inside the S3**R8** package; the schematic marks
+  them no-connect.
+- GPIO47 and GPIO48 are marked no-connect.
+
+GPIO18 was missing from Waveshare's web table, but the schematic's own table lists it as
+`MOTOR` (row below).
 
 | GPIO | Signal | Function / notes |
 |---|---|---|
@@ -61,7 +72,7 @@ what's on it: the vibration motor (row below).
 | 15 | I2C_SDA | **Shared** I²C data (all six I²C chips) |
 | 16 | I2S_MCLK | Master clock, shared by ES8311 and ES7210 |
 | 17 | SD_CS | TF card chip select |
-| 18 | MOTOR | **Vibration motor, high = on.** *Not in Waveshare's table.* Found in their factory firmware (`VibrationTest.hpp`: `MOTOR_GPIO = GPIO_NUM_18`, pulses capped at 250 ms) and verified on our unit 2026-11-13: 3 × 200 ms pulses "buzzed well". Keep pulses short: Waveshare caps them at 250 ms, and a stalled-on motor drains the battery. |
+| 18 | MOTOR | **Vibration motor, high = on.** *Not in Waveshare's table.* Found in their factory firmware (`VibrationTest.hpp`: `MOTOR_GPIO = GPIO_NUM_18`, pulses capped at 250 ms) and verified on our unit 2026-11-13: 3 × 200 ms pulses "buzzed well". Circuit *(schematic)*: GPIO18 → 4.7 kΩ → MMBT3904 NPN low-side switch, with a 47 kΩ pull-down (off at boot). Motor + is fed from AXP2101 **ALDO3**, so it only works while ALDO3 is on. ⚠ **No flyback diode** across the motor. Keep pulses short: Waveshare caps them at 250 ms, and a stalled-on motor drains the battery. |
 | 19 | USB_N | Native USB D− (reusing it breaks flashing and debug) |
 | 20 | USB_P | Native USB D+ (reusing it breaks flashing and debug) |
 | 21 | QMI_INT1 | IMU interrupt |
@@ -104,7 +115,7 @@ code is in `main/i2c_scan.c`). Exactly these six chips answer; nothing else is o
 | FT3168 touch | **0x38** | the BSP drives it with the `esp_lcd_touch_ft5x06` driver |
 | ES7210 mic ADC | **0x40** | |
 | PCF85063 RTC | **0x51** | |
-| QMI8658 IMU | **0x6B** | SA0 is strapped high (the chip can also be 0x6A on other boards) |
+| QMI8658 IMU | **0x6B** | SA0 is tied **low** *(schematic, which also prints "0X6B")*. The chip uses 0x6A when SA0 is high. INT1 → GPIO21; INT2 only goes to test pad TP15. |
 
 Notes:
 - Bus problems show up as "random" failures across *all* of these chips. When several
@@ -135,6 +146,13 @@ Notes:
 - **Power tip:** a black pixel on an AMOLED uses essentially no power. Dark watch faces are
   the cheapest battery-life win there is.
 - **TE pin:** sync frame pushes to TE to avoid tearing on animations.
+- **Panel power** *(schematic)*: the panel's logic supplies (VCI, VDDIO) come from the main
+  VCC3V3 rail, which can't be switched off. But its **`DSI_PWR_EN` pin is pulled up (10 kΩ)
+  to AXP2101 ALDO2**, and nothing else uses ALDO2. So switching ALDO2 off should fully power
+  down the panel's internal supply. That's the candidate for a true "screen off" in the
+  power epic (#5). It's untested, and the panel needs re-initialising afterwards.
+- Interface straps *(schematic)*: IM1 high, IM0 low = QSPI mode. The touch controller (FT3168)
+  sits inside the display module on the same connector (TP_SCL/SDA/INT/RESET).
 
 ---
 
@@ -173,10 +191,43 @@ Notes:
 - **Battery percentage is approximate.** Waveshare says voltage is the real measure.
 - Heat: about 46 °C peak (AXP2101 reading) after 30 min of Wi-Fi STA+AP while charging at 20 °C ambient.
 
-### PWR button behaviour *(docs)*
+### Power rails *(schematic)*
+
+The AXP2101's outputs and what each one feeds. This is the map for any future
+power-saving rail switching, and every such switch must be a deliberate, documented
+decision (see `components/board/include/axp2101.h`).
+
+| AXP2101 output | Net | Feeds |
+|---|---|---|
+| DCDC1 | VCC3V3 | **The main 3.3 V rail**: ESP32, flash, display logic, IMU, speaker amp, SD card, I²C pull-ups. The only buck converter used; the DCDC2/3/4 pins are unconnected. |
+| ALDO1 | A3V3 (3.3 V) | Audio analog: ES8311 AVDD and the ES7210 mic ADC |
+| ALDO2 | ALDO2 (3.3 V) | **Only** the display's `DSI_PWR_EN` (see section 4) |
+| ALDO3 | ALDO3 (3.3 V, "VCC3V") | Vibration motor + side |
+| ALDO4 | ALDO4 (1.8 V) | **Nothing visible on the schematic** |
+| RTCLDO | VCC-RTC | The PCF85063 RTC. Stays on from the battery while the watch is off. |
+| BLDO1/2, DLDO1/2, CPUSLDO | n/a | Not connected |
+
+Other AXP2101 wiring:
+- **IRQ is not connected to the ESP32.** It goes to a net called `AXP_IRQ`/`EXIO5` that no
+  GPIO receives, so battery and charger events must be **polled**.
+- **PWROK → ESP32 `CHIP_PU`:** the AXP2101 holds the ESP32 in reset until its rails are good.
+- **TS pin → a fixed 10 kΩ resistor** (RP2, labelled "thermistor" but sitting on the board,
+  not on the battery). Battery-temperature sensing therefore reads a constant ~25 °C.
+  Waveshare's factory firmware calls `disableTSPinMeasure()`.
+- **No 32.768 kHz crystal on the ESP32:** its XTAL_32K pins are used as GPIO15 (I²C SDA) and
+  GPIO16 (I²S MCLK). For BLE during light sleep, the ESP32 must use its internal RC
+  oscillator or keep the 40 MHz crystal running, so the connected-idle current is a real
+  unknown (power epic #5).
+- **USB-C:** proper 5.1 kΩ CC pull-downs (sink) and a TVS diode on VBUS.
+
+### PWR button behaviour *(docs + schematic)*
 - **Off → single click** = power on
 - **Hold about 6 s** = hard power off (handled by the AXP2101)
 - Charging works while powered off.
+- **Circuit** *(schematic)*: the button pulls the AXP2101's `PWRON` low, through 510 Ω. A
+  BSS138 MOSFET mirrors that onto **`SYS_OUT` = GPIO10** (10 kΩ pull-up to 3.3 V):
+  **GPIO10 high = pressed**. This is the only way the ESP32 sees short presses, since the
+  AXP2101 IRQ isn't wired.
 
 ### Wake sources, deep sleep vs light sleep *(verified)*
 
@@ -199,6 +250,35 @@ Design consequences:
   the ESP32's own RTC timer instead of the external RTC.
 - **Light sleep** keeps every wake source available, but it costs more current.
 
+### Real-time clock: PCF85063A at 0x51 *(verified 2026-11-13)*
+
+Driver: `components/board/pcf85063.c`. Datasheet: NXP PCF85063A Rev. 7.
+
+- **Convention: the RTC holds UTC.** Timezones belong to the system clock.
+- **As shipped, the RTC had never been set:** it read `2000-01-01 02:42:56` with the
+  "oscillator stopped" (OS) flag on. That's the chip's power-on default (datasheet Table 8)
+  plus however long it had been powered. Waveshare's demo never sets it.
+- **The OS flag** (bit 7 of the seconds register) means "time can't be trusted". The driver
+  reports `time_is_valid = false` while it's set, and writing a time clears it.
+- **Time survives a reset and keeps counting:** set to 18:10:40 UTC, reset 20 s later, read
+  back 18:11:01 (expected about 18:11:00.9).
+- **Time survives a full power-off** (USB unplugged, PWR held about 6 s, about a minute off,
+  powered on again): read back 18:18:14 against an expected 18:18:13.9, with the OS flag still
+  clear. So it really is battery-backed.
+- Read and write all 7 time registers in **one** I²C transaction (datasheet §8.4): the chip
+  freezes its counters during an access, so this can't tear. The address auto-increments.
+- 24-hour mode (the default) is the only mode the driver accepts.
+- **CLKOUT is turned off by the driver.** It outputs 32.768 kHz from power-on, but the pin
+  is a no-connect on this board *(schematic)*. Off, the chip draws ~0.2 µA instead of
+  ~3.8 µA (datasheet Fig 27, 3.3 V). That matters because the RTC runs from the battery
+  even while the watch is off. Verified by read-back: Control_2 `0x00 → 0x07`.
+- Control_2's alarm/timer flags are cleared by writing 0 and left alone by writing 1
+  (datasheet §8.2.2.1), so the driver writes them as 1 when changing other bits. Verified:
+  written as 1, read back as 0 (unchanged).
+- Powered from AXP2101 **RTCLDO** (`VCC-RTC`), with its own 32.768 kHz crystal (Y1) and 22 pF
+  load capacitors *(schematic)*. INT → GPIO39.
+- To set the time during development: `python tools/set_watch_time.py` (see the README).
+
 ---
 
 ## 6. Audio & storage
@@ -207,9 +287,19 @@ Design consequences:
 LRCK (GPIO45). Playback data goes on GPIO40, capture data on GPIO42. GPIO46 enables the
 NS4150B amplifier. Keep it **off** when nothing is playing, to save power and avoid hiss.
 
-**microSD:** the pin table lists SPI (MOSI 1, SCK 2, MISO 3, CS 17), but Waveshare's
-Arduino example drives it as **SD_MMC 1-bit** with its own pin setup. The docs aren't
-consistent here, so check the schematic before choosing a mode.
+**Audio wiring** *(schematic)*:
+- ES8311: CE tied low (address 0x18). Its analog supply comes from ALDO1 (A3V3).
+- ES7210: AD0/AD1 tied low (address 0x40), also powered from ALDO1.
+- The speaker output is looped back into the ES7210's **MIC3** input as an **echo-cancellation
+  reference**. MIC1 and MIC2 are analog MEMS mics.
+- The NS4150B amp is on VCC3V3, and its enable (GPIO46) has a 10 kΩ pull-down, so it's off
+  at boot.
+
+**microSD** *(schematic)*: wired for **SPI**: CS/D3 = GPIO17, CMD = MOSI (GPIO1), CLK = GPIO2,
+D0 = MISO (GPIO3), with 10 kΩ pull-ups.
+- **D1 and D2 are not connected**, so 4-bit SD mode is impossible. SPI mode or SD_MMC 1-bit
+  mode (which Waveshare's Arduino example uses) both work.
+- The card-detect pin is tied to GND, so **the watch can't tell whether a card is inserted.**
 
 ---
 
@@ -327,8 +417,17 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 
 - [x] I²C addresses for FT3168, QMI8658, PCF85063, ES8311, ES7210 → see section 3 (I²C scan, 2026-11-13)
 - [x] Is there really no vibration motor? → **there is one, on GPIO18** (buzz test, 2026-11-13)
-- [ ] What, if anything, is on GPIO22–37, 47, 48? (check the schematic; GPIO18 is now known)
-- [ ] microSD: SPI or SD_MMC 1-bit wiring? (check the schematic)
+- [x] What, if anything, is on GPIO22–37, 47, 48? → nothing usable (section 2, schematic)
+- [x] microSD: SPI or SD_MMC 1-bit wiring? → SPI wiring; D1/D2 unconnected, no card detect (section 6)
 - [x] AXP2101 charge current → shipped at 1100 mA; PlonkWatch sets 400 mA (section 5)
 - [x] How the BSP handles the 22 px display column offset → it sets the gap itself (section 4)
 - [ ] Board outline and button positions (read the dimensional drawing PDF)
+- [x] What is the RTC's CLKOUT pin connected to? → nothing (no-connect); the driver turns it off (section 5)
+- [x] Does the RTC keep time through a full power-off (PWR held about 6 s)? → **yes**
+      (section 5, 2026-11-13)
+- [ ] ALDO4 (1.8 V) feeds nothing visible on the schematic. Confirm with the Rev1.1 board
+      before ever switching it off (power epic #5).
+- [ ] Board is Rev1.1 but the schematic is V1.0. What changed? (Ask Waveshare, or watch for
+      anything that disagrees with V1.0.)
+- [ ] Does switching ALDO2 off (the display's `DSI_PWR_EN`) save real power, and does the
+      panel come back cleanly? (power epic #5)
