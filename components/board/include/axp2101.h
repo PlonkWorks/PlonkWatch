@@ -1,0 +1,58 @@
+// AXP2101 power management chip (PMIC): battery, charger and USB status.
+//
+// SAFETY FIRST: this chip powers the ESP32, the display and every other rail,
+// and it controls the Li-ion charger. This driver is deliberately READ-MOSTLY:
+//   - it never touches rail voltages, rail enables, or any charger setting;
+//   - its only write turns on two measurement (ADC) channels.
+// Everything the factory configured stays exactly as it was.
+//
+// Register facts come from the X-Powers AXP2101 datasheet V1.0 (section 6.13);
+// the section number is quoted next to each register in axp2101.c.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
+#include "driver/i2c_master.h"
+
+// What the charger is doing right now (REG 01h bits 2:0, datasheet 6.13.2.2).
+typedef enum {
+    AXP2101_CHARGE_TRICKLE          = 0,  // battery very flat (< ~2 V), tiny trickle current
+    AXP2101_CHARGE_PRECHARGE        = 1,  // battery below ~3 V, reduced current
+    AXP2101_CHARGE_CONSTANT_CURRENT = 2,  // main charging phase
+    AXP2101_CHARGE_CONSTANT_VOLTAGE = 3,  // topping off near 4.2 V
+    AXP2101_CHARGE_DONE             = 4,
+    AXP2101_CHARGE_NOT_CHARGING     = 5,
+    AXP2101_CHARGE_UNKNOWN          = 6,  // a reserved code (6 or 7) was read
+} axp2101_charge_state_t;
+
+// Which way current is flowing at the battery (REG 01h bits 6:5).
+typedef enum {
+    AXP2101_BATTERY_IDLE        = 0,  // "standby"
+    AXP2101_BATTERY_CHARGING    = 1,
+    AXP2101_BATTERY_DISCHARGING = 2,
+    AXP2101_BATTERY_UNKNOWN     = 3,  // reserved code
+} axp2101_battery_flow_t;
+
+// One snapshot of everything the driver reports.
+typedef struct {
+    bool usb_power_good;   // USB is plugged in and usable
+    bool battery_present;  // NOTE: the chip only re-checks this while USB is plugged in
+    axp2101_charge_state_t charge_state;
+    axp2101_battery_flow_t battery_flow;
+    uint16_t battery_mv;   // battery voltage, millivolts
+    uint16_t usb_mv;       // USB (VBUS) voltage, millivolts; ~0 when unplugged
+    uint16_t system_mv;    // system rail (VSYS) voltage, millivolts
+    uint8_t  battery_percent;  // fuel gauge estimate, 0-100. Treat as approximate.
+} axp2101_status_t;
+
+// Attach to the AXP2101 on the given I2C bus (the BSP's shared bus) and turn on
+// the USB-voltage and system-voltage measurement channels. Safe to call once at boot.
+esp_err_t axp2101_init(i2c_master_bus_handle_t bus);
+
+// Read a fresh status snapshot. Thread-safe.
+esp_err_t axp2101_read_status(axp2101_status_t *status);
+
+// Human-readable names, for logs and the UI.
+const char *axp2101_charge_state_name(axp2101_charge_state_t state);
+const char *axp2101_battery_flow_name(axp2101_battery_flow_t flow);
