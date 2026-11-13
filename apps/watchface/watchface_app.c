@@ -1,4 +1,5 @@
-// Watch face: the home screen. Big local time, the date, and the battery.
+// Watch face: the home screen. Big local time, the date, the battery, and how
+// many notifications came in since you last looked.
 //
 // Mostly black on purpose: black AMOLED pixels are switched off and cost no
 // power. A nicer, purpose-made font arrives with the UI epic (#9); for now the
@@ -8,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "notifications.h"
 #include "phone_link.h"
 #include "timekeeping.h"
 #include "watch_app.h"
@@ -18,6 +20,7 @@
 #define DATE_COLOR       0xFF8C1A   // PlonkWatch orange
 #define BATTERY_COLOR    0x7CFC9A   // soft green
 #define PHONE_COLOR      0x4FA3FF   // Bluetooth blue
+#define NEW_COLOR        0xFFD24F   // warm yellow: "something came in"
 #define HINT_COLOR       0x555555   // dim grey
 
 // The time is drawn in Montserrat 48 scaled up 2.5x. LVGL's scale unit is
@@ -31,10 +34,13 @@ static lv_obj_t *s_time_label;
 static lv_obj_t *s_date_label;
 static lv_obj_t *s_battery_label;
 static lv_obj_t *s_phone_label;      // a Bluetooth symbol while the phone is connected
+static lv_obj_t *s_new_label;        // "N new" notifications, or empty
 static lv_timer_t *s_tick_timer;
 static esp_event_handler_instance_t s_battery_subscription;
 static esp_event_handler_instance_t s_phone_connected_subscription;
 static esp_event_handler_instance_t s_phone_disconnected_subscription;
+static esp_event_handler_instance_t s_notification_added_subscription;
+static esp_event_handler_instance_t s_notification_removed_subscription;
 // What's on screen now. Comparing the formatted text (not just the minute)
 // means a timezone change shows up within a second, too.
 static char s_shown_time[8];
@@ -114,6 +120,31 @@ static void on_phone_changed(void *arg, esp_event_base_t base, int32_t id, void 
     watch_ui_unlock();
 }
 
+// Must be called with the display lock held.
+static void show_new_notifications(void)
+{
+    const size_t unread = notifications_unread_count();
+    if (unread == 0) {
+        lv_label_set_text(s_new_label, "");
+        return;
+    }
+    char text[24];
+    snprintf(text, sizeof(text), LV_SYMBOL_BELL " %u new", (unsigned)unread);
+    lv_label_set_text(s_new_label, text);
+}
+
+// Runs in the event loop task: take the lock, and check we're still open.
+static void on_notifications_changed(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (!watch_ui_lock()) {
+        return;
+    }
+    if (s_new_label != NULL) {
+        show_new_notifications();
+    }
+    watch_ui_unlock();
+}
+
 static void watchface_open(lv_obj_t *screen)
 {
     s_battery_label = lv_label_create(screen);
@@ -140,8 +171,13 @@ static void watchface_open(lv_obj_t *screen)
     lv_obj_set_style_text_color(s_date_label, lv_color_hex(DATE_COLOR), 0);
     lv_obj_align(s_date_label, LV_ALIGN_CENTER, 0, 70);
 
+    s_new_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(s_new_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(s_new_label, lv_color_hex(NEW_COLOR), 0);
+    lv_obj_align(s_new_label, LV_ALIGN_CENTER, 0, 120);
+
     lv_obj_t *hint = lv_label_create(screen);
-    lv_label_set_text(hint, "swipe " LV_SYMBOL_LEFT " for apps");
+    lv_label_set_text(hint, LV_SYMBOL_UP " notifications    " LV_SYMBOL_LEFT " apps");
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(hint, lv_color_hex(HINT_COLOR), 0);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -40);
@@ -158,6 +194,13 @@ static void watchface_open(lv_obj_t *screen)
     watch_events_subscribe(WATCH_EVENT_PHONE_CONNECTED, on_phone_changed, NULL, &s_phone_connected_subscription);
     watch_events_subscribe(WATCH_EVENT_PHONE_DISCONNECTED, on_phone_changed, NULL, &s_phone_disconnected_subscription);
 
+    // And notifications: the count now, then follow arrivals and removals.
+    show_new_notifications();
+    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_ADDED, on_notifications_changed, NULL,
+                           &s_notification_added_subscription);
+    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_notifications_changed, NULL,
+                           &s_notification_removed_subscription);
+
     s_shown_time[0] = '\0';   // force the first draw
     s_tick_timer = lv_timer_create(on_tick, TICK_PERIOD_MS, NULL);
     on_tick(s_tick_timer);
@@ -169,11 +212,14 @@ static void watchface_close(void)
     watch_events_unsubscribe(WATCH_EVENT_BATTERY_CHANGED, s_battery_subscription);
     watch_events_unsubscribe(WATCH_EVENT_PHONE_CONNECTED, s_phone_connected_subscription);
     watch_events_unsubscribe(WATCH_EVENT_PHONE_DISCONNECTED, s_phone_disconnected_subscription);
+    watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_ADDED, s_notification_added_subscription);
+    watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_REMOVED, s_notification_removed_subscription);
     s_tick_timer = NULL;
     s_time_label = NULL;      // the handler checks this before touching the UI
     s_date_label = NULL;
     s_battery_label = NULL;
     s_phone_label = NULL;
+    s_new_label = NULL;
 }
 
 const watch_app_t WATCHFACE_APP = {

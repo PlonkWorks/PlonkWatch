@@ -21,8 +21,8 @@ typedef enum {
     WATCH_EVENT_TIME_SYNCED,            // the clock and/or timezone was set. No data.
     WATCH_EVENT_PHONE_CONNECTED,        // (phone link, epic #7)
     WATCH_EVENT_PHONE_DISCONNECTED,     // (phone link, epic #7)
-    WATCH_EVENT_NOTIFICATION_ADDED,     // (notifications, epic #8)
-    WATCH_EVENT_NOTIFICATION_REMOVED,   // (notifications, epic #8)
+    WATCH_EVENT_NOTIFICATION_ADDED,     // a notification arrived (or was updated). data: watch_notification_event_t
+    WATCH_EVENT_NOTIFICATION_REMOVED,   // one went away. data: watch_notification_event_t
     WATCH_EVENT_BATTERY_CHANGED,        // data: watch_battery_t
     WATCH_EVENT_SCREEN_ON,              // (power, epic #5)
     WATCH_EVENT_SCREEN_OFF,             // (power, epic #5)
@@ -37,6 +37,14 @@ typedef struct {
     bool     charging;
     bool     usb_connected;
 } watch_battery_t;
+
+// Data for WATCH_EVENT_NOTIFICATION_ADDED / _REMOVED. The text itself lives in
+// the notifications service (notifications_get()), not in the event.
+typedef struct {
+    int32_t id;                 // the phone's ID for the notification
+    bool    dismissed_on_watch; // REMOVED only: true = you dismissed it on the watch,
+                                // so the phone should be told; false = the phone removed it
+} watch_notification_event_t;
 
 // Create the event loop. Call once at boot, before anything posts or subscribes.
 esp_err_t watch_events_init(void);

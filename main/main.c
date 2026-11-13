@@ -4,7 +4,8 @@
 //   1. settings storage (NVS) and the event bus
 //   2. display + touch (Waveshare BSP), and an I2C scan for the log
 //   3. drivers and services: power chip, real-time clock + timekeeping, IMU,
-//      and the phone link (Gadgetbridge over Bluetooth LE)
+//      vibration motor + notifications, and the phone link (Gadgetbridge over
+//      Bluetooth LE)
 //   4. small bring-up services that POST events (battery, PWR button, motion)
 //   5. the developer console (set time/timezone from the PC)
 //   6. the app manager, which shows the watch face
@@ -25,8 +26,10 @@
 #include "axp2101.h"
 #include "pcf85063.h"
 #include "qmi8658.h"
+#include "motor.h"
 #include "i2c_scan.h"
 #include "timekeeping.h"
+#include "notifications.h"
 #include "phone_link.h"
 #include "watch_events.h"
 #include "app_manager.h"
@@ -306,6 +309,15 @@ void app_main(void)
 
     start_interrupt_services();
 
+    // Notifications: stored here, and they buzz the motor. Before the phone link,
+    // which feeds them in.
+    if (motor_init() != ESP_OK) {
+        ESP_LOGE(TAG, "Motor init failed: notifications won't buzz");
+    }
+    if (notifications_init() != ESP_OK) {
+        ESP_LOGE(TAG, "Notifications init failed");
+    }
+
     // Phone link: Gadgetbridge over Bluetooth LE (sets the time, sends notifications).
     if (phone_link_start() != ESP_OK) {
         ESP_LOGE(TAG, "Phone link failed to start");
@@ -315,5 +327,5 @@ void app_main(void)
     dev_console_start(&CONSOLE_CALLBACKS);
 
     // 6. The app manager takes over the screen.
-    app_manager_start(HOME_APP, WATCH_APPS, WATCH_APP_COUNT);
+    app_manager_start(&WATCH_APP_CONFIG);
 }

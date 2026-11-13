@@ -1,9 +1,8 @@
 // The apps built into PlonkWatch (defined in apps/app_list.c).
 #pragma once
 
-#include <stddef.h>
-#include "watch_app.h"
+#include "app_manager.h"
 
-extern const watch_app_t *const HOME_APP;      // the watch face
-extern const watch_app_t *const WATCH_APPS[];  // what the launcher lists
-extern const size_t WATCH_APP_COUNT;
+// Home (the watch face), the swipe-up app (notifications) and the launcher's
+// list: hand this to app_manager_start().
+extern const app_manager_config_t WATCH_APP_CONFIG;

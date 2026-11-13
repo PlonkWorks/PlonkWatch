@@ -97,6 +97,7 @@ In `apps/CMakeLists.txt`, add your file to `SRCS`:
     SRCS
         "app_list.c"
         "watchface/watchface_app.c"
+        "notifications/notifications_app.c"
         "system_info/system_info_app.c"
         "hello/hello_app.c"              # <- new
 ```
@@ -112,12 +113,14 @@ extern const watch_app_t HELLO_APP;    // (1) declare your app here
 ```
 ```c
 const watch_app_t *const WATCH_APPS[] = {
+    &NOTIFICATIONS_APP,
     &SYSTEM_INFO_APP,
     &HELLO_APP,                          // (2) add your app here
 };
 ```
 
-The launcher lists apps in this order.
+The launcher lists apps in this order. (`WATCH_APP_CONFIG`, just below in the same file, also
+names the watch face and the swipe-up app. You won't normally need to touch it.)
 
 ## Step 4: build, flash, try it
 
@@ -156,4 +159,6 @@ These come from [architecture.md](architecture.md) section 4, in app terms:
 | `watch_ui.h` | `watch_ui_lock()` / `watch_ui_unlock()` |
 | `app_manager.h` | `app_manager_go_home()`, `app_manager_open()`, if your app navigates |
 | `timekeeping.h` | the time and timezone (`timekeeping_is_valid()`, `timekeeping_get_timezone()`) |
+| `notifications.h` | the phone's notifications: `notifications_get()`, `_count()`, `_dismiss()` |
+| `display_text.h` | `display_text_prepare()`: make phone text drawable with our ASCII-only fonts (see the notifications app for the LVGL glyph check) |
 | `lvgl.h` | all of LVGL 9 (via `watch_app.h`). Fonts built in: Montserrat 16, 24, 48. |
