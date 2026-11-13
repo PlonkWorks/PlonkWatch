@@ -211,6 +211,9 @@ Driver: `components/board/pcf85063.c`. Datasheet: NXP PCF85063A Rev. 7.
   reports `time_is_valid = false` while it's set, and writing a time clears it.
 - **Time survives a reset and keeps counting:** set to 18:10:40 UTC, reset 20 s later, read
   back 18:11:01 (expected about 18:11:00.9).
+- **Time survives a full power-off** (USB unplugged, PWR held about 6 s, about a minute off,
+  powered on again): read back 18:18:14 against an expected 18:18:13.9, with the OS flag still
+  clear. So it really is battery-backed.
 - Read and write all 7 time registers in **one** I²C transaction (datasheet §8.4): the chip
   freezes its counters during an access, so this can't tear. The address auto-increments.
 - 24-hour mode (the default) is the only mode the driver accepts.
@@ -353,5 +356,5 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 - [ ] Board outline and button positions (read the dimensional drawing PDF)
 - [ ] What is the RTC's CLKOUT pin connected to? It outputs 32.768 kHz by default; if
       nothing uses it, turning it off saves a little power (check the schematic)
-- [ ] Does the RTC keep time through a full power-off (PWR held about 6 s)? The docs say
-      it's battery-backed through the AXP2101.
+- [x] Does the RTC keep time through a full power-off (PWR held about 6 s)? → **yes**
+      (section 5, 2026-11-13)
