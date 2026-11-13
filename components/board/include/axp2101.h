@@ -1,10 +1,15 @@
 // AXP2101 power management chip (PMIC): battery, charger and USB status.
 //
 // SAFETY FIRST: this chip powers the ESP32, the display and every other rail,
-// and it controls the Li-ion charger. This driver is deliberately READ-MOSTLY:
-//   - it never touches rail voltages, rail enables, or any charger setting;
-//   - its only write turns on two measurement (ADC) channels.
-// Everything the factory configured stays exactly as it was.
+// and it controls the Li-ion charger. This driver is deliberately READ-MOSTLY.
+// It makes exactly two writes, both at init:
+//   1. Turn on the USB-voltage and system-voltage measurement (ADC) channels.
+//   2. Limit the battery charge current to 400 mA. This unit shipped set to
+//      1100 mA (about 2.75C for the ~400 mAh cell), which is hard on a small
+//      LiPo. 400 mA (~1C) matches what Waveshare's own factory firmware sets.
+//      Decided with Aaron, 2026-11-13.
+// It never touches rail voltages, rail enables, the charge voltage (4.2 V), or
+// any other charger setting.
 //
 // Register facts come from the X-Powers AXP2101 datasheet V1.0 (section 6.13);
 // the section number is quoted next to each register in axp2101.c.

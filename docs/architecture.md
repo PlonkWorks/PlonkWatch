@@ -38,7 +38,8 @@ A daily-wear smartwatch. It:
 | Phone link | **Gadgetbridge**, speaking the **Bangle.js protocol** | Open source (AGPL), F-Droid, no cloud. Officially supports any device that speaks this protocol. Gives notifications with IDs, two-way dismiss, time + timezone, and later music, weather, find-phone and alarms. |
 | Extensibility | **Built-in app modules** | Simple, fast and readable. Runtime-loadable apps would need an interpreter, costing RAM, battery and complexity. |
 | Screen | **Raise-to-wake**, fully off otherwise | The 400 mAh battery lasts about 1 h with the screen at full brightness. |
-| Alerts | Wake the screen, plus an optional beep | The board has no vibration motor. |
+| Alerts | **Buzz only; the screen stays off.** Raise your wrist or press PWR to see what came in. | Your choice whether to look (Aaron, 2026-11-13), and lighting the AMOLED is the expensive part. The motor is on GPIO18; it's not in Waveshare's docs and was found and verified 2026-11-13. A speaker beep stays available as an option. |
+| Charging | Limit charge current to **400 mA** (~1C) | The chip shipped at 1100 mA, too hard on a ~400 mAh LiPo. Matches Waveshare's own firmware. See hardware.md section 5. |
 
 Rejected phone-link options:
 
@@ -161,6 +162,9 @@ a store) gets host-side unit tests.
 ## 6. Power & sleep model
 
 - **Screen:** fully off until a wrist raise or a PWR press, then off again after a timeout.
+- **Notifications buzz; they don't light the screen** (Aaron, 2026-11-13). You choose
+  whether to look. *Proposed:* a raise within about 10 s of a buzz opens that notification
+  instead of the watch face.
 - **Normal idle = light sleep with BLE connected.** Every wake source works in light sleep,
   including touch (GPIO38) and the RTC alarm (GPIO39).
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
@@ -218,8 +222,8 @@ before granting notification access.
 
 | Phase | Done when |
 |---|---|
-| **1 · Core** *(current)* | Raise wrist → correct time. Gadgetbridge pairs, syncs time and timezone, and delivers notifications that wake the screen. App framework with two apps. Idle current measured. `docs/adding-an-app.md` written. |
+| **1 · Core** *(current)* | Raise wrist → correct time. Gadgetbridge pairs, syncs time and timezone, and delivers notifications that buzz (screen stays off; raise to read). App framework with two apps. Idle current measured. `docs/adding-an-app.md` written. |
 | 2 · Feature complete | Two-way dismiss, notification list, settings, battery/charging/connection status, deep-sleep saver, first extra apps |
 | 3 · Stabilization | Battery target hit, robust reconnects, multi-day soak, coredumps, UTF-8/emoji edge cases |
 | 4 · v1.0 | A week of daily wear without problems; `v1.0` tag on `main` |
-| 5 · Post-1.0 | Own Gadgetbridge device type, OTA, haptics add-on, iPhone (ANCS), Wi-Fi |
+| 5 · Post-1.0 | Own Gadgetbridge device type, OTA, iPhone (ANCS), Wi-Fi |

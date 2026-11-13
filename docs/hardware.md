@@ -31,14 +31,15 @@ for future LLM sessions. Read it before touching pins, drivers, or sleep modes.
 | **Buttons** | BOOT (GPIO0) and PWR (through the AXP2101, sensed on GPIO10) | GPIO | docs |
 | **Battery** | 3.7 V Li-ion on an **MX1.25** connector; 400 mAh recommended | n/a | docs |
 | **USB** | USB-C, native ESP32-S3 USB (power, charging, flashing, debug) | GPIO19/20 | docs |
-| **Vibration motor** | **NOT STATED.** Probably none, so plan for no haptics. | n/a | n/a |
+| **Vibration motor** | Yes, on **GPIO18** (high = on). Not in Waveshare's docs. | GPIO | verified (buzz test) |
 
 ---
 
 ## 2. Full GPIO map *(docs)*
 
-GPIO18, GPIO22 to GPIO37, GPIO47 and GPIO48 **don't appear** in Waveshare's table.
-Treat them as unknown until the schematic is checked.
+GPIO22 to GPIO37, GPIO47 and GPIO48 **don't appear** in Waveshare's table. Treat them as
+unknown until the schematic is checked. GPIO18 is missing from their table too, but we found
+what's on it: the vibration motor (row below).
 
 | GPIO | Signal | Function / notes |
 |---|---|---|
@@ -60,6 +61,7 @@ Treat them as unknown until the schematic is checked.
 | 15 | I2C_SDA | **Shared** I²C data (all six I²C chips) |
 | 16 | I2S_MCLK | Master clock, shared by ES8311 and ES7210 |
 | 17 | SD_CS | TF card chip select |
+| 18 | MOTOR | **Vibration motor, high = on.** *Not in Waveshare's table.* Found in their factory firmware (`VibrationTest.hpp`: `MOTOR_GPIO = GPIO_NUM_18`, pulses capped at 250 ms) and verified on our unit 2026-11-13: 3 × 200 ms pulses "buzzed well". Keep pulses short: Waveshare caps them at 250 ms, and a stalled-on motor drains the battery. |
 | 19 | USB_N | Native USB D− (reusing it breaks flashing and debug) |
 | 20 | USB_P | Native USB D+ (reusing it breaks flashing and debug) |
 | 21 | QMI_INT1 | IMU interrupt |
@@ -139,7 +141,26 @@ Notes:
 ## 5. Power, battery & sleep
 
 ### Battery & charging
-- Charger: **AXP2101** (no separate charger IC). Charge current: **NOT STATED.**
+- Charger: **AXP2101** (no separate charger IC).
+- **Charge settings** *(verified: read from the chip, decoded with datasheet V1.0 §6.13.2.61/63)*:
+
+  | Setting | Shipped value | PlonkWatch sets |
+  |---|---|---|
+  | Charge voltage (REG 64h) | 4.2 V (`0x03`) | unchanged |
+  | Charge current limit (REG 62h) | **1100 mA** (`0x11`), about 2.75C for a 400 mAh cell | **400 mA** (`0x0A`), about 1C |
+
+  - **Why 400 mA:** 1100 mA is hard on a small LiPo (wear and heat). Waveshare's own current
+    factory firmware also sets 400 mA on every boot (`system_status.cpp`); its library refuses
+    anything over 1000 mA. So the 1100 mA came from the chip's eFuse default or an older shipped
+    firmware.
+  - Decided with Aaron, 2026-11-13. The driver (`components/board/axp2101.c`) re-applies this on
+    every boot and verifies it with a read-back.
+  - **Charger registers survive reflashing and resets.** They only return to defaults when the
+    chip fully loses power (battery disconnected). Any firmware that doesn't set the limit
+    inherits whatever was there before.
+- **Measured at idle on USB** (2026-11-13): battery 4.08 V at "100%, charged", USB 5.21 V,
+  system rail 4.31 V. The charger stops at 4.2 V and the cell relaxes a little; charging only
+  restarts once it falls about 100 mV below 4.2 V (datasheet §6.7.3.4).
 - Waveshare's runtimes with the recommended 400 mAh cell *(docs, FAQ)*:
 
   | Use | Runtime |
@@ -305,9 +326,9 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 ## 11. Open questions (fill these in as they're answered)
 
 - [x] I²C addresses for FT3168, QMI8658, PCF85063, ES8311, ES7210 → see section 3 (I²C scan, 2026-11-13)
-- [ ] Is there really no vibration motor? (check the schematic)
-- [ ] What, if anything, is on GPIO18, 22–37, 47, 48? (check the schematic)
+- [x] Is there really no vibration motor? → **there is one, on GPIO18** (buzz test, 2026-11-13)
+- [ ] What, if anything, is on GPIO22–37, 47, 48? (check the schematic; GPIO18 is now known)
 - [ ] microSD: SPI or SD_MMC 1-bit wiring? (check the schematic)
-- [ ] AXP2101 charge current
+- [x] AXP2101 charge current → shipped at 1100 mA; PlonkWatch sets 400 mA (section 5)
 - [x] How the BSP handles the 22 px display column offset → it sets the gap itself (section 4)
 - [ ] Board outline and button positions (read the dimensional drawing PDF)

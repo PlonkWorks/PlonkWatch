@@ -44,6 +44,11 @@ static const char *TAG = "axp2101";
 #define CTRL_FUEL_GAUGE_ENABLE     (1 << 3)
 #define CTRL_CHARGING_ENABLE       (1 << 1)
 
+// REG 62h: constant-current charge limit, bits 4:0 (bits 7:5 are read-only).
+// Code 0x0A = 400 mA (datasheet 6.13.2.61: "01010: 400mA"). See axp2101.h for why.
+#define CHARGE_CURRENT_MASK        0x1F
+#define CHARGE_CURRENT_400MA_CODE  0x0A
+
 // REG 30h bits. Battery voltage (bit 0) is on by default; USB and system voltage are not.
 #define ADC_ENABLE_VBUS            (1 << 2)
 #define ADC_ENABLE_VSYS            (1 << 3)
@@ -114,19 +119,38 @@ static unsigned charge_current_ma(uint8_t reg_value)
     return 0;
 }
 
-// Log the factory charge settings. Purely informational: we never change them.
-static void log_charge_settings(void)
+// Log the charge settings. Raw register values are logged too, so the decode
+// can be checked by hand against the datasheet tables.
+static void log_charge_settings(const char *when)
 {
     uint8_t voltage_reg, current_reg;
     if (read_register(REG_CHARGE_VOLTAGE, &voltage_reg) == ESP_OK &&
         read_register(REG_CHARGE_CURRENT, &current_reg) == ESP_OK) {
-        // Raw register values are logged too, so the decode can be checked by hand
-        // against the datasheet tables.
-        ESP_LOGI(TAG, "Charge target %u mV (REG64=0x%02X) at up to %u mA (REG62=0x%02X); "
-                      "left unchanged",
+        ESP_LOGI(TAG, "Charge target %u mV (REG64=0x%02X) at up to %u mA (REG62=0x%02X) [%s]",
                  charge_voltage_mv(voltage_reg), voltage_reg,
-                 charge_current_ma(current_reg), current_reg);
+                 charge_current_ma(current_reg), current_reg, when);
     }
+}
+
+// Limit the charge current to 400 mA (see axp2101.h for why), then read it back
+// to prove the chip accepted it. Only the 5 current bits change.
+static esp_err_t limit_charge_current_to_400ma(void)
+{
+    uint8_t current_reg;
+    ESP_RETURN_ON_ERROR(read_register(REG_CHARGE_CURRENT, &current_reg), TAG, "read REG62");
+
+    if ((current_reg & CHARGE_CURRENT_MASK) == CHARGE_CURRENT_400MA_CODE) {
+        return ESP_OK;  // already 400 mA: nothing to write
+    }
+
+    const uint8_t wanted = (current_reg & ~CHARGE_CURRENT_MASK) | CHARGE_CURRENT_400MA_CODE;
+    ESP_RETURN_ON_ERROR(write_register(REG_CHARGE_CURRENT, wanted), TAG, "write REG62");
+
+    uint8_t check;
+    ESP_RETURN_ON_ERROR(read_register(REG_CHARGE_CURRENT, &check), TAG, "re-read REG62");
+    ESP_RETURN_ON_FALSE((check & CHARGE_CURRENT_MASK) == CHARGE_CURRENT_400MA_CODE, ESP_FAIL, TAG,
+                        "charge current did not stick: REG62=0x%02X", check);
+    return ESP_OK;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,13 +179,19 @@ esp_err_t axp2101_init(i2c_master_bus_handle_t bus)
     uint8_t control = 0;
     esp_err_t err = read_register(REG_CHARGER_GAUGE_CTRL, &control);
     if (err == ESP_OK) {
-        ESP_LOGI(TAG, "Charger %s, fuel gauge %s (factory settings, left unchanged)",
+        ESP_LOGI(TAG, "Charger %s, fuel gauge %s (left unchanged)",
                  (control & CTRL_CHARGING_ENABLE) ? "enabled" : "DISABLED",
                  (control & CTRL_FUEL_GAUGE_ENABLE) ? "enabled" : "DISABLED");
-        log_charge_settings();
     }
 
-    // Our one write: turn on the USB-voltage and system-voltage ADC channels,
+    // Write 1 of 2: charge current limit -> 400 mA, logged before and after.
+    if (err == ESP_OK) {
+        log_charge_settings("before");
+        err = limit_charge_current_to_400ma();
+        log_charge_settings("after");
+    }
+
+    // Write 2 of 2: turn on the USB-voltage and system-voltage ADC channels,
     // keeping every other bit exactly as it was (read-modify-write).
     uint8_t adc_enable = 0;
     if (err == ESP_OK) {
