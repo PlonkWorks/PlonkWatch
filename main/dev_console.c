@@ -24,24 +24,31 @@ static const char *TAG = "dev_console";
 #define EARLIEST_ACCEPTED_TIME  1704067200   // 2024-01-01 00:00:00 UTC
 #define LATEST_ACCEPTED_TIME    4102444799   // 2099-12-31 23:59:59 UTC
 
-static dev_console_set_time_cb_t s_on_set_time;
+static const dev_console_callbacks_t *s_callbacks;
 
 static void handle_line(char *line)
 {
     // Strip the trailing newline / carriage return.
     line[strcspn(line, "\r\n")] = '\0';
 
+    // The PC tool looks for reply lines starting with "settime:" / "settz:".
     if (strncmp(line, "settime ", 8) == 0) {
         char *end;
         errno = 0;
         const long long seconds = strtoll(line + 8, &end, 10);
         if (errno != 0 || *end != '\0' || seconds < EARLIEST_ACCEPTED_TIME || seconds > LATEST_ACCEPTED_TIME) {
-            // The PC tool looks for lines starting with "settime:".
             printf("settime: REJECTED (expected unix seconds between 2024 and 2099)\n");
             return;
         }
-        const esp_err_t result = s_on_set_time((time_t)seconds);
+        const esp_err_t result = s_callbacks->set_time((time_t)seconds);
         printf("settime: %s %lld\n", result == ESP_OK ? "OK" : "FAILED", seconds);
+        return;
+    }
+
+    if (strncmp(line, "settz ", 6) == 0) {
+        const char *posix_tz = line + 6;
+        const esp_err_t result = s_callbacks->set_timezone(posix_tz);
+        printf("settz: %s %s\n", result == ESP_OK ? "OK" : "REJECTED", posix_tz);
         return;
     }
 
@@ -61,10 +68,11 @@ static void console_task(void *unused)
     }
 }
 
-esp_err_t dev_console_start(dev_console_set_time_cb_t on_set_time)
+esp_err_t dev_console_start(const dev_console_callbacks_t *callbacks)
 {
-    ESP_RETURN_ON_FALSE(on_set_time != NULL, ESP_ERR_INVALID_ARG, TAG, "no callback");
-    s_on_set_time = on_set_time;
+    ESP_RETURN_ON_FALSE(callbacks != NULL && callbacks->set_time != NULL && callbacks->set_timezone != NULL,
+                        ESP_ERR_INVALID_ARG, TAG, "missing callbacks");
+    s_callbacks = callbacks;
 
     // Same setup sequence as ESP-IDF's own console for this port
     // (esp_console_new_repl_usb_serial_jtag in components/console):
@@ -82,6 +90,6 @@ esp_err_t dev_console_start(dev_console_set_time_cb_t on_set_time)
     BaseType_t created = xTaskCreate(console_task, "dev_console", TASK_STACK_BYTES, NULL, TASK_PRIORITY, NULL);
     ESP_RETURN_ON_FALSE(created == pdPASS, ESP_ERR_NO_MEM, TAG, "task create");
 
-    ESP_LOGI(TAG, "Listening on USB serial (try: settime <unix_seconds>)");
+    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>)");
     return ESP_OK;
 }

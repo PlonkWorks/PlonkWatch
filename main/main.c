@@ -6,10 +6,10 @@
 //   3. Shows a "hello" screen with the scan results on the AMOLED.
 //   4. Starts the AXP2101 power chip driver and shows battery/USB status,
 //      refreshed every few seconds.
-//   5. Starts the PCF85063 real-time clock, loads its time into the system
-//      clock at boot, and shows HH:MM:SS (UTC) on screen.
+//   5. Starts the PCF85063 real-time clock and the timekeeping service (time +
+//      saved timezone), and shows the local time on screen.
 //   6. Starts a developer console on the USB port so the PC can set the time
-//      (tools/set_watch_time.py), until the phone can.
+//      and timezone (tools/set_watch_time.py), until the phone can.
 //   7. Starts the QMI8658 IMU with wake-on-motion armed, shows live X/Y/Z
 //      acceleration, and counts motion events from its interrupt (GPIO21).
 //
@@ -17,11 +17,10 @@
 // (components/, apps/, the app manager) arrives with epics #4 onwards.
 
 #include <stdio.h>
-#include <stdlib.h>
-#include <sys/time.h>
 #include <time.h>
 
 #include "esp_log.h"
+#include "nvs_flash.h"
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
@@ -33,6 +32,7 @@
 
 #include "axp2101.h"
 #include "pcf85063.h"
+#include "timekeeping.h"
 #include "qmi8658.h"
 #include "dev_console.h"
 #include "i2c_scan.h"
@@ -264,63 +264,16 @@ static void start_motion_sensing(void)
     }
 }
 
-// At boot: if the real-time clock holds a valid time, copy it into the system
-// clock (the RTC stores UTC, and so does the system clock until the phone
-// sends a timezone).
-static void load_system_clock_from_rtc(void)
-{
-    struct tm utc;
-    bool valid;
-    if (pcf85063_read_time(&utc, &valid) != ESP_OK) {
-        ESP_LOGE(TAG, "RTC read failed");
-        return;
-    }
-
-    char text[32];
-    strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &utc);
-    if (!valid) {
-        ESP_LOGW(TAG, "RTC says %s UTC but it's NOT valid (oscillator stopped or bad data). "
-                      "Set the time with tools/set_watch_time.py", text);
-        return;
-    }
-
-    // mktime() reads struct tm as local time; local time is UTC here (TZ is
-    // set to "UTC0" in app_main), so this gives the right Unix timestamp.
-    const struct timeval now = {.tv_sec = mktime(&utc), .tv_usec = 0};
-    settimeofday(&now, NULL);
-    ESP_LOGI(TAG, "System clock set from RTC: %s UTC", text);
-}
-
-// Called by the developer console's `settime` command: set the RTC and the
-// system clock to the same UTC time.
-static esp_err_t set_clock(time_t utc_seconds)
-{
-    struct tm utc;
-    gmtime_r(&utc_seconds, &utc);
-
-    const esp_err_t result = pcf85063_write_time(&utc);
-    if (result != ESP_OK) {
-        return result;
-    }
-    const struct timeval now = {.tv_sec = utc_seconds, .tv_usec = 0};
-    settimeofday(&now, NULL);
-
-    char text[32];
-    strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &utc);
-    ESP_LOGI(TAG, "Clock set to %s UTC (RTC + system clock)", text);
-    return ESP_OK;
-}
-
-// Once a second: show the system time on screen.
-// Bring-up only. The real watch face arrives with epic #9.
+// Once a second: show the local time on screen (timezone set by timekeeping).
+// Bring-up only. The real watch face arrives with the app framework (epic #4).
 static void clock_task(void *unused)
 {
-    char text[16];
+    char text[24];
     while (true) {
         const time_t now = time(NULL);
-        struct tm utc;
-        gmtime_r(&now, &utc);
-        strftime(text, sizeof(text), "%H:%M:%S", &utc);
+        struct tm local;
+        localtime_r(&now, &local);
+        strftime(text, sizeof(text), "%H:%M:%S %Z", &local);
 
         bsp_display_lock(0);
         lv_label_set_text(s_clock_label, text);
@@ -328,6 +281,25 @@ static void clock_task(void *unused)
 
         vTaskDelay(pdMS_TO_TICKS(CLOCK_REFRESH_PERIOD_MS));
     }
+}
+
+// What the developer console's commands do (tools/set_watch_time.py).
+static const dev_console_callbacks_t CONSOLE_CALLBACKS = {
+    .set_time     = timekeeping_set_utc,
+    .set_timezone = timekeeping_set_timezone,
+};
+
+// NVS (key/value storage in flash) holds settings such as the timezone.
+// If the partition is full or from an older layout, erase it and start fresh.
+static void init_settings_storage(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "NVS needs erasing (%s); settings start fresh", esp_err_to_name(err));
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
 }
 
 // Every few seconds: read the AXP2101, log it, and show it on screen.
@@ -367,9 +339,7 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "PlonkWatch bring-up starting");
 
-    // The system clock runs in UTC until the phone link (epic #7) sends a timezone.
-    setenv("TZ", "UTC0", 1);
-    tzset();
+    init_settings_storage();
 
     // Display + touch. This also brings up the shared I2C bus (the touch chip
     // lives on it), so the touch controller is out of reset before we scan.
@@ -397,11 +367,10 @@ void app_main(void)
         ESP_LOGE(TAG, "AXP2101 init failed: no battery readout");
     }
 
-    // Real-time clock: load its time into the system clock, then show it.
-    if (pcf85063_init(bsp_i2c_get_handle()) == ESP_OK) {
-        load_system_clock_from_rtc();
+    // Real-time clock + timekeeping: load the time and timezone, then show it.
+    if (pcf85063_init(bsp_i2c_get_handle()) == ESP_OK && timekeeping_init() == ESP_OK) {
         xTaskCreate(clock_task, "clock", 3072, NULL, 5, NULL);
-        dev_console_start(set_clock);
+        dev_console_start(&CONSOLE_CALLBACKS);
     } else {
         ESP_LOGE(TAG, "PCF85063 init failed: no clock");
     }
