@@ -57,12 +57,13 @@ Rejected phone-link options:
          │ app manager API                       │ events (esp_event)
  ┌───────┴───────────────────────────────────────┴───────────────┐
  │ components/                                                   │
- │   watch_core     app manager, navigation, event IDs           │
+ │   watch_core     app manager, navigation, event IDs, theme    │
  │   power          screen state machine, sleep, battery         │
  │   timekeeping    system clock <-> PCF85063, timezone          │
+ │   settings       your preferences, saved in NVS               │
  │   phone_link     NimBLE NUS + Gadgetbridge (Bangle.js) protocol│
- │   notifications  notification store (ring buffer)             │
- │   board          BSP init + AXP2101, QMI8658, PCF85063 drivers│
+ │   notifications  notification store + alerts                  │
+ │   board          AXP2101, QMI8658, PCF85063, motor drivers    │
  └───────▲───────────────────────────────────────────────────────┘
          │
  ┌───────┴──── Waveshare BSP (display, touch, I²C, SD, audio) ───┐
@@ -74,9 +75,9 @@ Rejected phone-link options:
 | Folder | Holds |
 |---|---|
 | `main/` | The boot sequence, plus the developer console and some temporary bring-up services (battery poller, PWR button, motion cycle) until they move into `components/power` (epic #5) |
-| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. Today: `board` (chip drivers), `timekeeping`, `watch_core` (the app framework). |
-| `apps/` | **All apps, as one component**: `apps/<app>/` per app, plus `app_list.c` (the list) and `CMakeLists.txt`. Today: `watchface`, `system_info`. |
-| `test/host/` | *Planned:* unit tests for pure-logic code, run on the PC |
+| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. Today: `board` (chip drivers + motor), `timekeeping`, `watch_core` (the app framework + theme), `settings`, `phone_link`, `notifications`. `power` is *planned* (epic #5). |
+| `apps/` | **All apps, as one component**: `apps/<app>/` per app, plus `app_list.c` (the list) and `CMakeLists.txt`. Today: `watchface`, `notifications`, `settings`, `system_info`. |
+| `test/host/` | Unit tests for the pure-logic code, run on the PC: `make -C test/host` |
 | `tools/` | PC-side developer tools (e.g. `set_watch_time.py`, which sets the clock over USB) |
 | `docs/` | This file, `hardware.md`, and `adding-an-app.md` |
 
@@ -159,6 +160,21 @@ example, our AXP2101 driver). The IDF driver only locks single transfers.
 ### Rule 6: readable over clever
 Clear names, comments that explain *why*, and no magic numbers. A pure-logic module (a parser,
 a store) gets host-side unit tests.
+
+### Rule 7: colors come from the theme, by role
+The look is Aaron's house standard, the **PlonkLab UI Style Guide** ("Dialect B" neon: cyan,
+pink and purple on black), implemented in `components/watch_core/theme.c`, the **only** file
+with color values in it.
+- Ask for a **role**, never a color: `theme_text_role(label, THEME_ROLE_DATA)`. Cyan = data,
+  pink = titles/alerts/"new", purple = secondary, green/amber/red = ok/warning/error, muted =
+  hints.
+- Style through the **shared styles** (`theme_style_screen/tile/card/wash`,
+  `theme_skin_switch`), so a future Settings → Colors screen can re-theme everything live.
+- **Glow tiles** (2 px neon border + glow) for a handful of things on screen; **cards** (no
+  glow) for long scrolling lists, where a glow per row would stutter.
+- **One watch-specific change:** the background is **true black** `#000000`, not the
+  guide's `#0a0618`. AMOLED black pixels are off: no power, and the screen edge disappears into
+  the bezel (Aaron, 2026-11-13: "I can barely tell a difference and it saves on battery").
 
 ---
 

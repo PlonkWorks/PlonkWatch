@@ -6,12 +6,14 @@
 // Each app defines exactly one watch_app_t, in its own folder.
 extern const watch_app_t WATCHFACE_APP;
 extern const watch_app_t NOTIFICATIONS_APP;
+extern const watch_app_t SETTINGS_APP;
 extern const watch_app_t SYSTEM_INFO_APP;
 // (1) declare your app here
 
 // The launcher shows these, in this order.
 const watch_app_t *const WATCH_APPS[] = {
     &NOTIFICATIONS_APP,
+    &SETTINGS_APP,
     &SYSTEM_INFO_APP,
     // (2) add your app here
 };

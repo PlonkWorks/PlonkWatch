@@ -19,6 +19,18 @@ The first build downloads the Waveshare BSP and LVGL from the ESP Component Regi
 needs network access. Before reflashing someone else's watch, see "Factory firmware backup &
 restore" in the hardware doc.
 
+## Using the watch
+
+| Do this | To get |
+|---|---|
+| Swipe **up** on the watch face | Notifications |
+| Swipe **left** on the watch face | Apps: Notifications, **Settings**, System |
+| Swipe **right**, or press **PWR** | Back to the watch face |
+
+**Settings** (saved, so they survive reboots): **24-hour clock** (off by default: `1:05 PM`).
+
+The look is the PlonkLab neon theme, on true black (see `docs/architecture.md`, rule 7).
+
 ## Connecting your phone (Android)
 
 The watch talks to **Gadgetbridge**, an open-source companion app with no cloud.

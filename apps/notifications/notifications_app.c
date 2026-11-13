@@ -16,28 +16,24 @@
 
 #include "display_text.h"
 #include "notifications.h"
+#include "theme.h"
 #include "watch_app.h"
 #include "watch_events.h"
 #include "watch_ui.h"
 
-// Look: black background (AMOLED pixels off), same rounded rows as the launcher.
-#define SIDE_MARGIN       24
-#define HEADER_TOP        24
+// Look: PlonkLab neon (theme.h). Rows are theme "cards" (no glow: a list of
+// up to 20 glowing rows would stutter while scrolling); the two buttons are
+// glow tiles. Colors by role:
+//   app + time  cyan (data), or pink while the notification is new
+//   title       text            body preview  muted
+//   Back        cyan tile       Dismiss       red tile (destructive)
+#define SIDE_MARGIN       THEME_SPACE_L
+#define HEADER_TOP        THEME_SPACE_L
 #define LIST_TOP          72
 #define ROW_GAP           12
-#define ROW_PADDING       16
-#define ROW_RADIUS        24
-#define ROW_COLOR         0x1A1A1A   // just off black
-#define BUTTON_COLOR      0x2A2A2A
-#define DISMISS_COLOR     0xB03A2E   // a muted red
-#define ACCENT_COLOR      0xFF8C1A   // PlonkWatch orange
-#define TEXT_COLOR        0xFFFFFF
-#define DIM_TEXT_COLOR    0xAAAAAA
-#define HINT_COLOR        0x555555
-#define BUTTON_HEIGHT     64
-
-#define SMALL_FONT        (&lv_font_montserrat_16)
-#define BIG_FONT          (&lv_font_montserrat_24)
+#define ROW_PADDING       THEME_SPACE_M
+#define BUTTON_HEIGHT     THEME_TOUCH_MIN
+#define EMPTY_TEXT_TOP    120   // "No notifications" sits roughly mid-screen
 
 // List rows show just the start of the body (it's cut to one line anyway).
 #define PREVIEW_SIZE      160
@@ -69,9 +65,9 @@ static bool font_has_glyph(uint32_t codepoint, void *font)
     return lv_font_get_glyph_dsc(font, &glyph, codepoint, 0) && !glyph.is_placeholder;
 }
 
-static void prepare(char *dest, size_t size, const char *source, display_text_layout_t layout, const lv_font_t *font)
+static void prepare(char *dest, size_t size, const char *source, display_text_layout_t layout, theme_font_t font)
 {
-    display_text_prepare(dest, size, source, layout, font_has_glyph, (void *)font);
+    display_text_prepare(dest, size, source, layout, font_has_glyph, (void *)theme_font(font));
 }
 
 // When it arrived: "14:05" today, "Thu 14:05" on another day, "" if unknown.
@@ -91,23 +87,23 @@ static void format_received(int64_t received, char *text, size_t size)
     strftime(text, size, today ? "%H:%M" : "%a %H:%M", &then_local);
 }
 
-// A label in the given font and colour, as wide as its parent.
-static lv_obj_t *add_label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
+// A label in the given font and color role, as wide as its parent.
+static lv_obj_t *add_label(lv_obj_t *parent, const char *text, theme_font_t font, theme_role_t role)
 {
     lv_obj_t *label = lv_label_create(parent);
     lv_label_set_text(label, text);
     lv_obj_set_width(label, lv_pct(100));
-    lv_obj_set_style_text_font(label, font, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    theme_text_font(label, font);
+    theme_text_role(label, role);
     return label;
 }
 
 // The same, but exactly one line tall, ending in "..." if it's too long.
-static lv_obj_t *add_one_line_label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
+static lv_obj_t *add_one_line_label(lv_obj_t *parent, const char *text, theme_font_t font, theme_role_t role)
 {
-    lv_obj_t *label = add_label(parent, text, font, color);
+    lv_obj_t *label = add_label(parent, text, font, role);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(label, lv_font_get_line_height(font));
+    lv_obj_set_height(label, lv_font_get_line_height(theme_font(font)));
     return label;
 }
 
@@ -116,7 +112,7 @@ static void format_row_header(const notification_t *notification, char *text, si
 {
     char when[16];
     format_received(notification->received, when, sizeof(when));
-    prepare(s_app_text, sizeof(s_app_text), notification->app, DISPLAY_TEXT_ONE_LINE, SMALL_FONT);
+    prepare(s_app_text, sizeof(s_app_text), notification->app, DISPLAY_TEXT_ONE_LINE, THEME_FONT_SMALL);
     snprintf(text, size, "%s%s  %s", notification->unread ? LV_SYMBOL_BULLET " " : "",
              s_app_text[0] != '\0' ? s_app_text : "Phone", when);
 }
@@ -156,20 +152,20 @@ static void on_detail_gesture(lv_event_t *event)
     }
 }
 
-static lv_obj_t *add_button(lv_obj_t *parent, const char *text, uint32_t color, lv_event_cb_t on_click)
+// A glow-tile button whose border, glow and pressed fill are `role`'s color.
+static lv_obj_t *add_button(lv_obj_t *parent, const char *text, theme_role_t role, lv_event_cb_t on_click)
 {
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_set_height(button, BUTTON_HEIGHT);
     lv_obj_set_flex_grow(button, 1);
-    lv_obj_set_style_bg_color(button, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(button, BUTTON_HEIGHT / 2, 0);
-    lv_obj_set_style_shadow_width(button, 0, 0);
+    lv_obj_add_style(button, theme_style_tile(role), 0);
+    lv_obj_add_style(button, theme_style_wash(role), LV_STATE_PRESSED);
     lv_obj_add_event_cb(button, on_click, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, BIG_FONT, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(TEXT_COLOR), 0);
+    theme_text_font(label, THEME_FONT_BODY);
+    theme_text_role(label, THEME_ROLE_TEXT);
     lv_obj_center(label);
     return button;
 }
@@ -192,10 +188,11 @@ static void show_detail(int32_t id)
     }
     s_detail_id = id;
 
-    // A black, full-screen, vertically scrolling page on top of the list.
+    // A full-screen, vertically scrolling page on top of the list, in the
+    // screen's own background so the list doesn't show through.
     s_detail = lv_obj_create(s_screen);
     lv_obj_set_size(s_detail, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_bg_color(s_detail, lv_color_black(), 0);
+    lv_obj_add_style(s_detail, theme_style_screen(), 0);
     lv_obj_set_style_border_width(s_detail, 0, 0);
     lv_obj_set_style_radius(s_detail, 0, 0);
     lv_obj_set_style_pad_hor(s_detail, SIDE_MARGIN, 0);
@@ -210,15 +207,15 @@ static void show_detail(int32_t id)
 
     char header[NOTIFICATION_APP_SIZE + 32];
     format_row_header(&s_notification, header, sizeof(header));
-    add_label(s_detail, header, SMALL_FONT, ACCENT_COLOR);
+    add_label(s_detail, header, THEME_FONT_SMALL, THEME_ROLE_DATA);
 
-    prepare(s_title_text, sizeof(s_title_text), s_notification.title, DISPLAY_TEXT_KEEP_LINES, BIG_FONT);
+    prepare(s_title_text, sizeof(s_title_text), s_notification.title, DISPLAY_TEXT_KEEP_LINES, THEME_FONT_BODY);
     if (s_title_text[0] != '\0') {
-        add_label(s_detail, s_title_text, BIG_FONT, TEXT_COLOR);
+        add_label(s_detail, s_title_text, THEME_FONT_BODY, THEME_ROLE_BRAND);   // the title, as a title
     }
-    prepare(s_body_text, sizeof(s_body_text), s_notification.body, DISPLAY_TEXT_KEEP_LINES, BIG_FONT);
+    prepare(s_body_text, sizeof(s_body_text), s_notification.body, DISPLAY_TEXT_KEEP_LINES, THEME_FONT_BODY);
     if (s_body_text[0] != '\0') {
-        add_label(s_detail, s_body_text, BIG_FONT, DIM_TEXT_COLOR);
+        add_label(s_detail, s_body_text, THEME_FONT_BODY, THEME_ROLE_TEXT);
     }
 
     // Back and Dismiss, side by side, after the text.
@@ -231,8 +228,8 @@ static void show_detail(int32_t id)
     lv_obj_set_style_pad_column(buttons, ROW_GAP, 0);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(buttons, LV_OBJ_FLAG_SCROLLABLE);
-    add_button(buttons, LV_SYMBOL_LEFT " Back", BUTTON_COLOR, on_back_clicked);
-    add_button(buttons, LV_SYMBOL_TRASH " Dismiss", DISMISS_COLOR, on_dismiss_clicked);
+    add_button(buttons, LV_SYMBOL_LEFT " Back", THEME_ROLE_DATA, on_back_clicked);
+    add_button(buttons, LV_SYMBOL_TRASH " Dismiss", THEME_ROLE_ERROR, on_dismiss_clicked);
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +245,8 @@ static void add_row(const notification_t *notification)
 {
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(row, lv_color_hex(ROW_COLOR), 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_radius(row, ROW_RADIUS, 0);
+    lv_obj_add_style(row, theme_style_card(), 0);
+    lv_obj_add_style(row, theme_style_wash(THEME_ROLE_DATA), LV_STATE_PRESSED);
     lv_obj_set_style_pad_all(row, ROW_PADDING, 0);
     lv_obj_set_style_pad_row(row, 4, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
@@ -260,15 +256,15 @@ static void add_row(const notification_t *notification)
 
     char header[NOTIFICATION_APP_SIZE + 32];
     format_row_header(notification, header, sizeof(header));
-    add_label(row, header, SMALL_FONT, ACCENT_COLOR);
+    add_label(row, header, THEME_FONT_SMALL, notification->unread ? THEME_ROLE_BRAND : THEME_ROLE_DATA);
 
-    prepare(s_title_text, sizeof(s_title_text), notification->title, DISPLAY_TEXT_ONE_LINE, BIG_FONT);
-    add_one_line_label(row, s_title_text, BIG_FONT, TEXT_COLOR);
+    prepare(s_title_text, sizeof(s_title_text), notification->title, DISPLAY_TEXT_ONE_LINE, THEME_FONT_BODY);
+    add_one_line_label(row, s_title_text, THEME_FONT_BODY, THEME_ROLE_TEXT);
 
     char preview[PREVIEW_SIZE];
-    prepare(preview, sizeof(preview), notification->body, DISPLAY_TEXT_ONE_LINE, SMALL_FONT);
+    prepare(preview, sizeof(preview), notification->body, DISPLAY_TEXT_ONE_LINE, THEME_FONT_SMALL);
     if (preview[0] != '\0') {
-        add_one_line_label(row, preview, SMALL_FONT, DIM_TEXT_COLOR);
+        add_one_line_label(row, preview, THEME_FONT_SMALL, THEME_ROLE_MUTED);
     }
 }
 
@@ -284,9 +280,9 @@ static void build_list(void)
     }
 
     if (shown == 0) {
-        lv_obj_t *empty = add_label(s_list, "No notifications", BIG_FONT, HINT_COLOR);
+        lv_obj_t *empty = add_label(s_list, "No notifications", THEME_FONT_BODY, THEME_ROLE_MUTED);
         lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_pad_top(empty, 120, 0);
+        lv_obj_set_style_pad_top(empty, EMPTY_TEXT_TOP, 0);
     }
 
     // You're looking at them now: they're not "new" any more. (The rows above
@@ -322,8 +318,8 @@ static void notifications_open(lv_obj_t *screen)
 
     lv_obj_t *title = lv_label_create(screen);
     lv_label_set_text(title, "Notifications");
-    lv_obj_set_style_text_font(title, BIG_FONT, 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(ACCENT_COLOR), 0);
+    theme_text_font(title, THEME_FONT_BODY);
+    theme_text_role(title, THEME_ROLE_BRAND);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, HEADER_TOP);
 
     // A transparent, vertically scrolling column of rows (like the launcher).
