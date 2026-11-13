@@ -19,9 +19,32 @@ The first build downloads the Waveshare BSP and LVGL from the ESP Component Regi
 needs network access. Before reflashing someone else's watch, see "Factory firmware backup &
 restore" in the hardware doc.
 
-## Setting the clock and timezone (development)
+## Connecting your phone (Android)
 
-Until the phone can do it, set both from the PC over the same USB cable:
+The watch talks to **Gadgetbridge**, an open-source companion app with no cloud.
+
+1. Install **Gadgetbridge from F-Droid**: the standard build, not the "Bangle.js" one.
+2. On Android 13 and newer: open Android's settings for Gadgetbridge, tap the **⋮** menu,
+   and choose **"Allow restricted settings"**. Without this, Android won't let you give it
+   notification access in the next step.
+3. In Gadgetbridge, give it notification access when it asks.
+4. Tap **+** to scan. The watch shows up as **"Espruino PlonkWatch"**. Tap it and pair; there's
+   no PIN.
+
+Once it's connected:
+- the watch face shows a Bluetooth symbol;
+- the watch takes its time and timezone from the phone;
+- Gadgetbridge shows the watch's battery level.
+
+The phone reconnects by itself after a reboot or a reflash.
+
+Gadgetbridge thinks the watch is a Bangle.js, so any Bangle.js-specific menus it shows
+(app loader, Bangle.js settings) don't apply here.
+
+## Setting the clock and timezone from the PC (development)
+
+The phone sets both whenever it connects. Without a phone, set them from the PC over the
+same USB cable:
 
 ```bash
 python tools/set_watch_time.py                  # PC's time + PC's timezone

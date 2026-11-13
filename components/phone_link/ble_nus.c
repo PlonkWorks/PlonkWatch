@@ -146,6 +146,9 @@ static int on_gap_event(struct ble_gap_event *event, void *arg)
         if (event->subscribe.attr_handle == s_tx_value_handle) {
             s_tx_subscribed = event->subscribe.cur_notify;
             ESP_LOGI(TAG, "Phone %s notifications", s_tx_subscribed ? "enabled" : "disabled");
+            if (s_tx_subscribed && s_callbacks->on_ready != NULL) {
+                s_callbacks->on_ready();
+            }
         }
         return 0;
 

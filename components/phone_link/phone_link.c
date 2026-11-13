@@ -19,6 +19,13 @@ static const char *TAG = "phone_link";
 // How much of a notification to put in the log (it's for debugging, not reading).
 #define LOG_PREVIEW_CHARS 60
 
+// Every line we send to the phone MUST end in "\r\n", not just "\n".
+// Gadgetbridge assumes Espruino's console line endings and always throws away
+// the character before the "\n" (BangleJSDeviceSupport.java, onCharacteristicChanged:
+// `receivedLine.substring(0, p-1)`). With a bare "\n" it eats the closing "}"
+// and the JSON fails to parse. (Bug found 2026-11-13: battery showed "?".)
+#define LINE_END "\r\n"
+
 // Big buffers live here, not on the Bluetooth task's stack. They're only ever
 // touched from that one task, one line at a time.
 static line_assembler_t s_assembler;
@@ -35,28 +42,33 @@ static bool s_sent_charging;
 // Watch -> phone
 // ---------------------------------------------------------------------------
 
-// Tell Gadgetbridge our battery level. Format: one JSON object per line
-// (BangleJSDeviceSupport.java, handleBatteryStatus: "bat", "chg", "volt").
-static void send_battery(const watch_battery_t *battery)
+// Tell Gadgetbridge our battery level, if it hasn't heard this one yet.
+// Format: one JSON object per line (BangleJSDeviceSupport.java,
+// handleBatteryStatus: "bat", "chg", "volt").
+//
+// Only a SUCCESSFUL send counts as "sent": right after connecting, the phone
+// isn't listening yet (it enables notifications a few seconds later), and a
+// failed send must not stop us trying again. (Bug found 2026-11-13: Gadgetbridge
+// showed "?" because the first send fell into that gap.)
+static void send_battery_if_changed(const watch_battery_t *battery)
 {
+    if (battery->percent == s_sent_percent && battery->charging == s_sent_charging) {
+        return;
+    }
     char line[80];
-    const int length = snprintf(line, sizeof(line), "{\"t\":\"status\",\"bat\":%u,\"chg\":%d,\"volt\":%.2f}\n",
+    const int length = snprintf(line, sizeof(line), "{\"t\":\"status\",\"bat\":%u,\"chg\":%d,\"volt\":%.2f}" LINE_END,
                                 battery->percent, battery->charging ? 1 : 0, battery->millivolts / 1000.0);
-    ble_nus_send(line, (size_t)length);
+    if (ble_nus_send(line, (size_t)length) == ESP_OK) {
+        s_sent_percent = battery->percent;
+        s_sent_charging = battery->charging;
+        ESP_LOGI(TAG, "Battery %u%%%s sent to the phone", battery->percent, battery->charging ? " (charging)" : "");
+    }
 }
 
 // Runs in the event loop task whenever the battery service posts an update.
-// Sends only if the phone hasn't heard this level yet (also covers "just
-// connected": on_connect forgets what we sent).
 static void on_battery_changed(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    const watch_battery_t *battery = data;
-    const bool changed = battery->percent != s_sent_percent || battery->charging != s_sent_charging;
-    if (changed && ble_nus_is_connected()) {
-        send_battery(battery);
-        s_sent_percent = battery->percent;
-        s_sent_charging = battery->charging;
-    }
+    send_battery_if_changed((const watch_battery_t *)data);
 }
 
 // ---------------------------------------------------------------------------
@@ -117,6 +129,16 @@ static void on_connect(void)
     watch_events_post(WATCH_EVENT_PHONE_CONNECTED, NULL, 0);
 }
 
+// The phone is listening now: give it the battery level straight away
+// instead of waiting for the next 5-second poll.
+static void on_ready(void)
+{
+    watch_battery_t battery;
+    if (watch_events_last_battery(&battery)) {
+        send_battery_if_changed(&battery);
+    }
+}
+
 static void on_disconnect(void)
 {
     watch_events_post(WATCH_EVENT_PHONE_DISCONNECTED, NULL, 0);
@@ -130,6 +152,7 @@ static void on_receive(const uint8_t *data, size_t length)
 static const ble_nus_callbacks_t BLE_CALLBACKS = {
     .on_connect    = on_connect,
     .on_disconnect = on_disconnect,
+    .on_ready      = on_ready,
     .on_receive    = on_receive,
 };
 

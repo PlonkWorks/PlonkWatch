@@ -17,6 +17,9 @@
 typedef struct {
     void (*on_connect)(void);
     void (*on_disconnect)(void);
+    // The phone turned on notifications: from now on ble_nus_send() reaches it.
+    // (This comes a few seconds AFTER on_connect, so don't send before it.)
+    void (*on_ready)(void);
     void (*on_receive)(const uint8_t *data, size_t length);
 } ble_nus_callbacks_t;
 
