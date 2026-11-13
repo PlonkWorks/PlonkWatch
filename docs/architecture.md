@@ -77,6 +77,7 @@ Rejected phone-link options:
 | `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. |
 | `apps/<app>/` | One folder per app |
 | `test/host/` | Unit tests for pure-logic code, run on the PC |
+| `tools/` | PC-side developer tools (e.g. `set_watch_time.py`, which sets the clock over USB) |
 | `docs/` | This file, `hardware.md`, and later `adding-an-app.md` |
 
 **Dependencies only point downward.** Apps use services; services use the board layer; nothing

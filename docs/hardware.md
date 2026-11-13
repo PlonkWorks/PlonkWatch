@@ -199,6 +199,25 @@ Design consequences:
   the ESP32's own RTC timer instead of the external RTC.
 - **Light sleep** keeps every wake source available, but it costs more current.
 
+### Real-time clock: PCF85063A at 0x51 *(verified 2026-11-13)*
+
+Driver: `components/board/pcf85063.c`. Datasheet: NXP PCF85063A Rev. 7.
+
+- **Convention: the RTC holds UTC.** Timezones belong to the system clock.
+- **As shipped, the RTC had never been set:** it read `2000-01-01 02:42:56` with the
+  "oscillator stopped" (OS) flag on. That's the chip's power-on default (datasheet Table 8)
+  plus however long it had been powered. Waveshare's demo never sets it.
+- **The OS flag** (bit 7 of the seconds register) means "time can't be trusted". The driver
+  reports `time_is_valid = false` while it's set, and writing a time clears it.
+- **Time survives a reset and keeps counting:** set to 18:10:40 UTC, reset 20 s later, read
+  back 18:11:01 (expected about 18:11:00.9).
+- Read and write all 7 time registers in **one** I²C transaction (datasheet §8.4): the chip
+  freezes its counters during an access, so this can't tear. The address auto-increments.
+- 24-hour mode (the default) is the only mode the driver accepts.
+- **CLKOUT** outputs 32.768 kHz from power-on (Control_2 COF bits). It's left untouched
+  until we know what it's wired to: see open questions.
+- To set the time during development: `python tools/set_watch_time.py` (see the README).
+
 ---
 
 ## 6. Audio & storage
@@ -332,3 +351,7 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 - [x] AXP2101 charge current → shipped at 1100 mA; PlonkWatch sets 400 mA (section 5)
 - [x] How the BSP handles the 22 px display column offset → it sets the gap itself (section 4)
 - [ ] Board outline and button positions (read the dimensional drawing PDF)
+- [ ] What is the RTC's CLKOUT pin connected to? It outputs 32.768 kHz by default; if
+      nothing uses it, turning it off saves a little power (check the schematic)
+- [ ] Does the RTC keep time through a full power-off (PWR held about 6 s)? The docs say
+      it's battery-backed through the AXP2101.
