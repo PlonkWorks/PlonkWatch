@@ -166,6 +166,19 @@ a store) gets host-side unit tests.
 - **Notifications buzz; they don't light the screen** (Aaron, 2026-11-13). You choose
   whether to look. *Proposed:* a raise within about 10 s of a buzz opens that notification
   instead of the watch face.
+- **Raise-to-wake runs in two steps**, because the IMU publishes no data while it watches
+  for motion (hardware.md section 5):
+  ```
+  IMU in wake-on-motion (lowest power, no data)
+     │  movement > threshold → INT1 → GPIO21
+     ▼
+  stream at 21 Hz for a moment → read orientation → a raise? → screen on
+     │  not a raise
+     ▼
+  back to wake-on-motion
+  ```
+  The threshold starts at 100 mg (above the motor's own 10–53 mg shake) and gets tuned on
+  Aaron's wrist.
 - **Normal idle = light sleep with BLE connected.** Every wake source works in light sleep,
   including touch (GPIO38) and the RTC alarm (GPIO39).
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From

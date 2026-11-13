@@ -279,6 +279,35 @@ Driver: `components/board/pcf85063.c`. Datasheet: NXP PCF85063A Rev. 7.
   load capacitors *(schematic)*. INT → GPIO39.
 - To set the time during development: `python tools/set_watch_time.py` (see the README).
 
+### Motion sensor: QMI8658 at 0x6B *(verified 2026-11-13)*
+
+Driver: `components/board/qmi8658.c`. Datasheet: QST QMI8658C Rev 0.6, but **our chip is newer
+silicon** (REVISION_ID **0x7C**; the datasheet describes 0x68). The driver's header comment
+lists every difference and how each was established. In short:
+
+| What | Datasheet Rev 0.6 says | Our chip actually needs |
+|---|---|---|
+| Startup | nothing special | a **soft reset** (0xB0 → 0x60, wait for 0x4D == 0x80). The IMU is on the main 3.3 V rail, so it keeps the previous firmware's state across ESP32 resets. |
+| CTRL9 command handshake | STATUS1 bit 0 | **STATUSINT bit 7**, then ACK with CTRL9 = 0x00 |
+| INT1 pin | always on | must be enabled (CTRL1 bit 3) |
+| First accelerometer enable after reset | works | **ignored**: the driver primes it once (on, off) |
+
+Behaviour to design around:
+- **Wake-on-motion mode publishes no samples.** The data registers keep the last sample from
+  before. Raise-to-wake therefore runs in two steps: WoM wakes us, then a short burst of
+  **streaming** (21 Hz) reads the orientation. The first fresh sample arrives 51–126 ms after
+  switching.
+- The **sample timestamp** (0x30–0x32) restarts at 0 whenever the accelerometer is
+  re-enabled. It's the reliable "is this data fresh?" signal.
+- Accelerometer-only **normal-mode** data rates (e.g. 31.25 Hz) never produced samples on our
+  chip. We only use the low-power rates (e.g. 21 Hz), which work.
+- Wake-on-motion verified end to end with the vibration motor as the shaker: INT1 → GPIO21 →
+  STATUS1 = `0x04` (bit 2) on every buzz, with no events while still.
+- **The motor shakes the board by only 10–53 mg**, so at the 100 mg threshold a notification
+  buzz won't wake the watch. Keep the threshold above that.
+- Waveshare's `waveshare/qmi8658` component never sends the CTRL9 command that applies the
+  wake-on-motion settings, so its WoM can't work. That's why we have our own driver.
+
 ---
 
 ## 6. Audio & storage

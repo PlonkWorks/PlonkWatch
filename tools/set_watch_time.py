@@ -35,15 +35,16 @@ def wait_for_next_whole_second() -> int:
 def main() -> int:
     port = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PORT
 
-    # Open the port WITHOUT resetting the watch: on the ESP32-S3's USB serial
-    # port, toggling the RTS/DTR lines is how esptool resets the chip, so set
-    # both inactive before opening.
+    # Open the port WITHOUT resetting the watch. On the ESP32-S3's USB serial
+    # port, "RTS on while DTR is off" is esptool's reset signal. Linux turns both
+    # on when the port opens; asking pyserial to turn them off flips them one at
+    # a time and passes through exactly that reset state. So leave both at their
+    # defaults (on). Tested 2026-11-13: the old way reset the watch on every open,
+    # this way never did.
     link = serial.Serial()
     link.port = port
     link.baudrate = 115200  # ignored by USB serial, but pyserial wants a value
     link.timeout = 0.2
-    link.dtr = False
-    link.rts = False
     link.open()
 
     try:
