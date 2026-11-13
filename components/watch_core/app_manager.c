@@ -24,7 +24,6 @@ static const watch_app_t LAUNCHER_APP = {
 
 static const app_manager_config_t *s_config;
 static const watch_app_t *s_current_app;  // what's on screen now
-static esp_event_handler_instance_t s_pwr_button_subscription;
 
 static void launcher_on_open(lv_obj_t *screen)
 {
@@ -47,12 +46,6 @@ static void on_gesture(lv_event_t *event)
     } else if (!at_home && direction == LV_DIR_RIGHT) {
         app_manager_go_home();
     }
-}
-
-// The PWR button takes you home from anywhere. Runs in the event loop task.
-static void on_pwr_button(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-    app_manager_go_home();
 }
 
 // Close the current app and show `app`, with the given slide animation.
@@ -100,11 +93,6 @@ void app_manager_start(const app_manager_config_t *config)
     s_config = config;
     theme_init();
 
-    if (watch_events_subscribe(WATCH_EVENT_PWR_BUTTON_PRESSED, on_pwr_button, NULL,
-                               &s_pwr_button_subscription) != ESP_OK) {
-        ESP_LOGW(TAG, "Couldn't subscribe to the PWR button: it won't take you home");
-    }
-
     switch_to(config->home, LV_SCREEN_LOAD_ANIM_NONE);
 }
 
@@ -121,4 +109,14 @@ void app_manager_go_home(void)
 void app_manager_open_launcher(void)
 {
     switch_to(&LAUNCHER_APP, LV_SCREEN_LOAD_ANIM_MOVE_LEFT);
+}
+
+bool app_manager_is_home(void)
+{
+    if (!watch_ui_lock()) {
+        return false;
+    }
+    const bool home = (s_current_app == s_config->home);
+    watch_ui_unlock();
+    return home;
 }

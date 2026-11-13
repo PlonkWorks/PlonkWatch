@@ -9,6 +9,7 @@
 //   4. small bring-up services that POST events (battery, PWR button, motion)
 //   5. the developer console (set time/timezone from the PC)
 //   6. the app manager, which shows the watch face
+//   7. screen sleep (components/power): timeout, PWR button, tap to wake
 //
 // The bring-up services in this file are temporary homes: they move into
 // components/power with the power epic (#5). See docs/architecture.md.
@@ -31,6 +32,7 @@
 #include "timekeeping.h"
 #include "notifications.h"
 #include "phone_link.h"
+#include "screen.h"
 #include "settings.h"
 #include "watch_events.h"
 #include "app_manager.h"
@@ -38,10 +40,6 @@
 #include "dev_console.h"
 
 static const char *TAG = "plonkwatch";
-
-// Not full brightness: the panel boots at 100%, which is hard on the eyes and the
-// 400 mAh battery. Power management (epic #5) will own this properly.
-#define DISPLAY_BRIGHTNESS_PERCENT 60
 
 // More than enough room: six chips are expected on the bus.
 #define MAX_I2C_HITS 16
@@ -293,7 +291,6 @@ void app_main(void)
         ESP_LOGE(TAG, "Display failed to start: stopping here");
         return;
     }
-    ESP_ERROR_CHECK(bsp_display_brightness_set(DISPLAY_BRIGHTNESS_PERCENT));
 
     i2c_scan_hit_t hits[MAX_I2C_HITS];
     i2c_scan_bus(bsp_i2c_get_handle(), hits, MAX_I2C_HITS);   // logs what it finds
@@ -330,4 +327,10 @@ void app_main(void)
 
     // 6. The app manager takes over the screen.
     app_manager_start(&WATCH_APP_CONFIG);
+
+    // 7. Screen sleep: off after the timeout, PWR (or a tap) wakes it. Also
+    //    sets the screen's brightness, and owns the PWR button from here on.
+    if (screen_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Screen sleep failed to start: the screen will stay on");
+    }
 }

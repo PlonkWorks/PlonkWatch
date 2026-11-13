@@ -4,12 +4,14 @@
 //   Watch face, swipe LEFT     -> app launcher
 //   Watch face, swipe UP       -> the "swipe up" app (notifications)
 //   Any other app, swipe RIGHT -> back home
-//   PWR button (short press)   -> back home, from anywhere
+//   PWR button (short press)   -> back home (handled by components/power/screen.c,
+//                                 which also uses it to turn the screen on and off)
 //
 // Every function here takes the display lock itself, and the lock is
 // recursive, so they're safe to call from LVGL callbacks AND from other tasks.
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include "watch_app.h"
 
@@ -31,3 +33,6 @@ void app_manager_go_home(void);
 
 // Open the app launcher.
 void app_manager_open_launcher(void);
+
+// True while the watch face is showing.
+bool app_manager_is_home(void);

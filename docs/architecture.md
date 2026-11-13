@@ -75,7 +75,7 @@ Rejected phone-link options:
 | Folder | Holds |
 |---|---|
 | `main/` | The boot sequence, plus the developer console and some temporary bring-up services (battery poller, PWR button, motion cycle) until they move into `components/power` (epic #5) |
-| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. Today: `board` (chip drivers + motor), `timekeeping`, `watch_core` (the app framework + theme), `settings`, `phone_link`, `notifications`. `power` is *planned* (epic #5). |
+| `components/<service>/` | One ESP-IDF component per service. Each has a small public header and private internals. Today: `board` (chip drivers + motor), `timekeeping`, `watch_core` (the app framework + theme), `settings`, `phone_link`, `notifications`, `power` (screen on/off; sleep modes and the battery service move here later). |
 | `apps/` | **All apps, as one component**: `apps/<app>/` per app, plus `app_list.c` (the list) and `CMakeLists.txt`. Today: `watchface`, `notifications`, `settings`, `system_info`. |
 | `test/host/` | Unit tests for the pure-logic code, run on the PC: `make -C test/host` |
 | `tools/` | PC-side developer tools (e.g. `set_watch_time.py`, which sets the clock over USB) |
@@ -107,7 +107,7 @@ That's what lets us swap the phone protocol, or add iPhone support later, by tou
 | `BATTERY_CHANGED` | power | New battery %, voltage or charging state |
 | `SCREEN_ON` / `SCREEN_OFF` | power | Apps should pause or resume animations |
 | `WRIST_RAISED` | power | The IMU saw a raise gesture |
-| `PWR_BUTTON_PRESSED` | power (bring-up: `main.c`) | A short press of PWR. The app manager uses it to go home. |
+| `PWR_BUTTON_PRESSED` | bring-up: `main.c` | A short press of PWR. `power/screen.c` owns it: wake, screen off, or home. |
 
 Defined in `components/watch_core/include/watch_events.h`. `BATTERY_CHANGED` carries a
 `watch_battery_t`, and the bus remembers the last one (`watch_events_last_battery()`), so a
@@ -195,7 +195,20 @@ with color values in it.
 
 ## 6. Power & sleep model
 
-- **Screen:** fully off until a wrist raise or a PWR press, then off again after a timeout.
+- **Screen** (`components/power/screen.c`, done 2026-11-13):
+  ```
+  on  ──(no touch for "Screen timeout": 5/10/15/30/60 s, default 15)──▶ go home, then off
+  off ──(PWR, or a tap if "Tap to wake" is on; later a wrist raise)──▶ on, showing the time
+  ```
+  - **PWR while on:** on the watch face → screen off; anywhere else → home.
+  - **"Off" = panel brightness 0** (DCS command 0x51 via `bsp_display_brightness_set`, the only
+    display control the BSP exposes). Verified **totally dark** on the CO5300. LVGL keeps
+    running, so the face is current on wake. Panel sleep-in (0x10) or cutting ALDO2 could save
+    more; that's decided by the battery measurements, not guessed.
+  - **Wake shield:** while off, an invisible object on LVGL's top layer covers the screen, so
+    the waking tap (or a sleeve brush) can't press anything underneath. Verified: a wake tap
+    has no other effect.
+  - Posts `SCREEN_ON` / `SCREEN_OFF`.
 - **Notifications buzz; they don't light the screen** (Aaron, 2026-11-13). You choose
   whether to look. *Proposed:* a raise within about 10 s of a buzz opens that notification
   instead of the watch face.
