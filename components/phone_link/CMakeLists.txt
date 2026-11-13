@@ -12,4 +12,5 @@ idf_component_register(
         bt
         watch_core
         timekeeping
+        notifications
 )

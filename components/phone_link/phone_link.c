@@ -8,6 +8,7 @@
 #include "ble_nus.h"
 #include "gb_protocol.h"
 #include "line_assembler.h"
+#include "notifications.h"
 #include "timekeeping.h"
 #include "watch_events.h"
 
@@ -15,9 +16,6 @@ static const char *TAG = "phone_link";
 
 // The name Gadgetbridge looks for: it must match "Espruino.*" (BangleJSCoordinator.java).
 #define DEVICE_NAME "Espruino PlonkWatch"
-
-// How much of a notification to put in the log (it's for debugging, not reading).
-#define LOG_PREVIEW_CHARS 60
 
 // Every line we send to the phone MUST end in "\r\n", not just "\n".
 // Gadgetbridge assumes Espruino's console line endings and always throws away
@@ -30,7 +28,10 @@ static const char *TAG = "phone_link";
 // touched from that one task, one line at a time.
 static line_assembler_t s_assembler;
 static gb_message_t s_message;
+// A notification's subject and body, joined (see handle_notification()).
+static char s_subject_and_body[GB_SUBJECT_SIZE + GB_BODY_SIZE];
 static esp_event_handler_instance_t s_battery_subscription;
+static esp_event_handler_instance_t s_notification_removed_subscription;
 
 // What we last told the phone about the battery. Radio time costs battery, so
 // we only send when something changed (the battery service posts every 5 s).
@@ -71,6 +72,24 @@ static void on_battery_changed(void *arg, esp_event_base_t base, int32_t id, voi
     send_battery_if_changed((const watch_battery_t *)data);
 }
 
+// You dismissed a notification on the watch: dismiss it on the phone too.
+// Format: BangleJSDeviceSupport.java, handleNotificationControl ("n" = DISMISS).
+// If the phone isn't connected the dismiss is simply lost: the notification
+// stays on the phone, which is the safe way round.
+static void on_notification_removed(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    const watch_notification_event_t *removed = data;
+    if (!removed->dismissed_on_watch) {
+        return;   // the phone removed it: nothing to tell the phone
+    }
+    char line[64];
+    const int length = snprintf(line, sizeof(line), "{\"t\":\"notify\",\"id\":%ld,\"n\":\"DISMISS\"}" LINE_END,
+                                (long)removed->id);
+    if (ble_nus_send(line, (size_t)length) == ESP_OK) {
+        ESP_LOGI(TAG, "Told the phone: notification %ld dismissed", (long)removed->id);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Phone -> watch
 // ---------------------------------------------------------------------------
@@ -88,12 +107,19 @@ static void handle_set_time(const gb_message_t *message)
     watch_events_post(WATCH_EVENT_TIME_SYNCED, NULL, 0);
 }
 
+// Hand a notification to the notifications service (which buzzes).
 static void handle_notification(const gb_message_t *message)
 {
-    // Logged for now; the notification store and app arrive with epic #8.
-    ESP_LOGI(TAG, "Notification %ld from %s: \"%.*s\" - \"%.*s\"",
-             (long)message->id, message->src[0] ? message->src : "?",
-             LOG_PREVIEW_CHARS, message->title, LOG_PREVIEW_CHARS, message->body);
+    // Most apps put the sender in "title". Emails also have a "subject": show
+    // it as the first line of the body. Texts may leave "title" empty and use
+    // "sender" instead.
+    const char *title = message->title[0] != '\0' ? message->title : message->sender;
+    if (message->subject[0] != '\0') {
+        snprintf(s_subject_and_body, sizeof(s_subject_and_body), "%s\n%s", message->subject, message->body);
+    } else {
+        snprintf(s_subject_and_body, sizeof(s_subject_and_body), "%s", message->body);
+    }
+    notifications_add(message->id, message->src, title, s_subject_and_body);
 }
 
 // One complete line from the phone.
@@ -108,6 +134,7 @@ static void handle_line(const char *line, void *context)
         break;
     case GB_MSG_NOTIFY_REMOVE:
         ESP_LOGI(TAG, "Notification %ld dismissed on the phone", (long)s_message.id);
+        notifications_remove_from_phone(s_message.id);
         break;
     case GB_MSG_OTHER:
         ESP_LOGI(TAG, "Phone sent \"%s\" (not handled yet)", s_message.kind);
@@ -164,6 +191,8 @@ esp_err_t phone_link_start(void)
 {
     line_assembler_init(&s_assembler);
     watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery_changed, NULL, &s_battery_subscription);
+    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_notification_removed, NULL,
+                           &s_notification_removed_subscription);
     return ble_nus_start(DEVICE_NAME, &BLE_CALLBACKS);
 }
 

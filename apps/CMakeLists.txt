@@ -5,12 +5,14 @@ idf_component_register(
     SRCS
         "app_list.c"
         "watchface/watchface_app.c"
+        "notifications/notifications_app.c"
         "system_info/system_info_app.c"
     INCLUDE_DIRS "include"
     REQUIRES
         watch_core
         timekeeping
         phone_link
+        notifications
         esp_app_format
         esp_timer
         heap

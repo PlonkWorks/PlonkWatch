@@ -34,7 +34,12 @@ The watch talks to **Gadgetbridge**, an open-source companion app with no cloud.
 Once it's connected:
 - the watch face shows a Bluetooth symbol;
 - the watch takes its time and timezone from the phone;
-- Gadgetbridge shows the watch's battery level.
+- Gadgetbridge shows the watch's battery level;
+- phone notifications **buzz** the watch (the screen isn't touched). The watch face shows
+  "N new"; **swipe up** to read them. **Dismiss** on the watch clears it on the phone too, and
+  clearing it on the phone clears it on the watch.
+
+To try it, Gadgetbridge can send a test notification: the watch's ⋮ menu → Debug.
 
 The phone reconnects by itself after a reboot or a reflash.
 

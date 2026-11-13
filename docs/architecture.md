@@ -110,7 +110,9 @@ That's what lets us swap the phone protocol, or add iPhone support later, by tou
 
 Defined in `components/watch_core/include/watch_events.h`. `BATTERY_CHANGED` carries a
 `watch_battery_t`, and the bus remembers the last one (`watch_events_last_battery()`), so a
-newly opened app can show the battery straight away.
+newly opened app can show the battery straight away. The notification events carry a
+`watch_notification_event_t` (the ID, and whether you dismissed it on the watch); the text
+itself comes from `notifications_get()`.
 
 ### Rule 2: one app interface
 Every app provides one of these:
@@ -160,7 +162,7 @@ a store) gets host-side unit tests.
 
 ---
 
-## 5. Navigation (proposed default)
+## 5. Navigation
 
 ```
                  ┌──────────────────┐
@@ -274,10 +276,37 @@ bonds saved in NVS, host memory in PSRAM. Pairing is "Just Works" with Secure Co
 the watch has no keypad, so there's no PIN. If a phone that was "forgotten" pairs again, the
 watch deletes its old bond and accepts the new one.
 
-**Status (epic #7):** pairing, time + timezone sync and battery reporting work.
-Notifications arrive and parse, but are only logged for now; the notification store, screen
-and buzz come with epic #8. Other messages (`find`, `call`, `musicinfo`, …) are logged as
-"not handled yet".
+**Status (epic #7):** pairing, time + timezone sync, battery reporting and notifications
+(both directions of dismiss) work. Other messages (`find`, `call`, `musicinfo`, …) are logged
+as "not handled yet".
+
+---
+
+## 7a. Notifications (epic #8)
+
+```
+ phone ──GB notify──▶ phone_link ──notifications_add()──▶ notifications ──▶ buzz (motor)
+                                                              │
+                                     WATCH_EVENT_NOTIFICATION_ADDED ──▶ watch face "N new",
+                                                                         notifications app
+ you tap Dismiss ──notifications_dismiss()──▶ WATCH_EVENT_NOTIFICATION_REMOVED
+                                              (dismissed_on_watch) ──▶ phone_link ──DISMISS──▶ phone
+ phone clears it ──GB notify-──▶ phone_link ──notifications_remove_from_phone()──▶ gone on the watch
+```
+
+- **Store** (`notification_store.c`, pure C, host-tested): the newest 20, newest first, in
+  PSRAM. Same ID again = an update (a second message in that chat): replaced, moved to the
+  top, unread again. RAM only: a reboot clears it (the phone still has them).
+- **Alert:** 2 × 200 ms buzzes, for new notifications *and* updates. The screen isn't touched.
+- **Email subject** goes in as the first line of the body; texts with no title use the sender.
+- **Text the font can't draw** (`display_text.c`, pure C, host-tested): the Montserrat fonts are
+  ASCII-only, so before text reaches a label, curly quotes, dashes, accented letters, `…` etc.
+  become ASCII stand-ins, and invisible characters (zero-width joiners, emoji variation
+  selectors, skin tones) are dropped. Emoji have no stand-in: LVGL draws its placeholder box.
+  The font is asked which characters it has, so a bigger font later needs no code change.
+- **App** (`apps/notifications/`): swipe up on the watch face. List → tap → full text with
+  Back / Dismiss. Opening the list marks everything read. In the detail view a right swipe
+  goes back to the list instead of home.
 
 **References:**
 - Protocol: https://www.espruino.com/Gadgetbridge

@@ -6,7 +6,9 @@
 //
 // What it does:
 //   - phone sets the time  -> timekeeping (time + offset), WATCH_EVENT_TIME_SYNCED
-//   - phone sends a notification -> logged for now (the store + app: epic #8)
+//   - phone sends a notification -> notifications service (stores it, buzzes)
+//   - phone removes one    -> notifications service
+//   - you dismiss one on the watch -> tells the phone to dismiss it too
 //   - battery changes      -> tells the phone (Gadgetbridge shows the watch battery)
 //   - connect / disconnect -> WATCH_EVENT_PHONE_CONNECTED / _DISCONNECTED
 //
@@ -17,7 +19,7 @@
 #include "esp_err.h"
 
 // Start Bluetooth and advertise. Call after watch_events_init() and
-// timekeeping_init(), and after NVS is initialised (bonds are stored there).
+// timekeeping_init() and notifications_init(), and after NVS is initialised (bonds are stored there).
 esp_err_t phone_link_start(void);
 
 // True while a phone is connected.

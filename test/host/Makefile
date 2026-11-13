@@ -11,21 +11,34 @@ CFLAGS  := -std=c11 -Wall -Wextra -Werror -O1 -g \
            -fsanitize=address,undefined -fno-omit-frame-pointer
 LDLIBS  := -lm
 
-PHONE_LINK := ../../components/phone_link
+PHONE_LINK    := ../../components/phone_link
+NOTIFICATIONS := ../../components/notifications
 
 BUILD := build
 
 .PHONY: all test clean
 all: test
 
-$(BUILD)/test_phone_link: test_phone_link.c $(PHONE_LINK)/gb_protocol.c $(PHONE_LINK)/line_assembler.c \
+$(BUILD)/test_phone_link: test_phone_link.c check.h $(PHONE_LINK)/gb_protocol.c $(PHONE_LINK)/line_assembler.c \
                           $(PHONE_LINK)/include/gb_protocol.h $(PHONE_LINK)/include/line_assembler.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(PHONE_LINK)/include -o $@ test_phone_link.c \
 	      $(PHONE_LINK)/gb_protocol.c $(PHONE_LINK)/line_assembler.c $(LDLIBS)
 
-test: $(BUILD)/test_phone_link
-	./$(BUILD)/test_phone_link
+$(BUILD)/test_notifications: test_notifications.c check.h \
+                             $(NOTIFICATIONS)/notification_store.c $(NOTIFICATIONS)/display_text.c \
+                             $(NOTIFICATIONS)/include/notification_store.h $(NOTIFICATIONS)/include/display_text.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wno-unused-parameter -I$(NOTIFICATIONS)/include -o $@ test_notifications.c \
+	      $(NOTIFICATIONS)/notification_store.c $(NOTIFICATIONS)/display_text.c $(LDLIBS)
+
+# Runs every test program, even if an earlier one fails, then fails if any did.
+test: $(BUILD)/test_phone_link $(BUILD)/test_notifications
+	@status=0; \
+	for t in test_phone_link test_notifications; do \
+	    echo "=== $$t"; ./$(BUILD)/$$t || status=1; \
+	done; \
+	exit $$status
 
 clean:
 	rm -rf $(BUILD)

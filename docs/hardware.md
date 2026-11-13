@@ -72,7 +72,7 @@ GPIO18 was missing from Waveshare's web table, but the schematic's own table lis
 | 15 | I2C_SDA | **Shared** I²C data (all six I²C chips) |
 | 16 | I2S_MCLK | Master clock, shared by ES8311 and ES7210 |
 | 17 | SD_CS | TF card chip select |
-| 18 | MOTOR | **Vibration motor, high = on.** *Not in Waveshare's table.* Found in their factory firmware (`VibrationTest.hpp`: `MOTOR_GPIO = GPIO_NUM_18`, pulses capped at 250 ms) and verified on our unit 2026-11-13: 3 × 200 ms pulses "buzzed well". Circuit *(schematic)*: GPIO18 → 4.7 kΩ → MMBT3904 NPN low-side switch, with a 47 kΩ pull-down (off at boot). Motor + is fed from AXP2101 **ALDO3**, so it only works while ALDO3 is on. ⚠ **No flyback diode** across the motor. Keep pulses short: Waveshare caps them at 250 ms, and a stalled-on motor drains the battery. |
+| 18 | MOTOR | **Vibration motor, high = on.** *Not in Waveshare's table.* Found in their factory firmware (`VibrationTest.hpp`: `MOTOR_GPIO = GPIO_NUM_18`, pulses capped at 250 ms) and verified on our unit 2026-11-13: 3 × 200 ms pulses "buzzed well". Circuit *(schematic)*: GPIO18 → 4.7 kΩ → MMBT3904 NPN low-side switch, with a 47 kΩ pull-down (off at boot). Motor + is fed from AXP2101 **ALDO3**, so it only works while ALDO3 is on. ⚠ **No flyback diode** across the motor. Keep pulses short: Waveshare caps them at 250 ms, and a stalled-on motor drains the battery. Our driver (`components/board/motor.c`) enforces the same 250 ms cap. |
 | 19 | USB_N | Native USB D− (reusing it breaks flashing and debug) |
 | 20 | USB_P | Native USB D+ (reusing it breaks flashing and debug) |
 | 21 | QMI_INT1 | IMU interrupt |

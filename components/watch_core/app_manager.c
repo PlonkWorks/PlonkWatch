@@ -21,25 +21,29 @@ static const watch_app_t LAUNCHER_APP = {
     .on_close = NULL,
 };
 
-static const watch_app_t *s_home_app;
-static const watch_app_t *const *s_apps;
-static size_t s_app_count;
+static const app_manager_config_t *s_config;
 static const watch_app_t *s_current_app;  // what's on screen now
 static esp_event_handler_instance_t s_pwr_button_subscription;
 
 static void launcher_on_open(lv_obj_t *screen)
 {
-    launcher_build(screen, s_apps, s_app_count);
+    launcher_build(screen, s_config->apps, s_config->app_count);
 }
+
+static void switch_to(const watch_app_t *app, lv_screen_load_anim_t slide);
 
 // Swipe handling, attached to every app's screen.
 static void on_gesture(lv_event_t *event)
 {
     const lv_dir_t direction = lv_indev_get_gesture_dir(lv_indev_active());
 
-    if (s_current_app == s_home_app && direction == LV_DIR_LEFT) {
+    const bool at_home = (s_current_app == s_config->home);
+
+    if (at_home && direction == LV_DIR_LEFT) {
         app_manager_open_launcher();
-    } else if (s_current_app != s_home_app && direction == LV_DIR_RIGHT) {
+    } else if (at_home && direction == LV_DIR_TOP && s_config->swipe_up != NULL) {
+        switch_to(s_config->swipe_up, LV_SCREEN_LOAD_ANIM_MOVE_TOP);   // slides up from the bottom
+    } else if (!at_home && direction == LV_DIR_RIGHT) {
         app_manager_go_home();
     }
 }
@@ -91,18 +95,16 @@ void watch_ui_unlock(void)
     bsp_display_unlock();
 }
 
-void app_manager_start(const watch_app_t *home_app, const watch_app_t *const apps[], size_t app_count)
+void app_manager_start(const app_manager_config_t *config)
 {
-    s_home_app = home_app;
-    s_apps = apps;
-    s_app_count = app_count;
+    s_config = config;
 
     if (watch_events_subscribe(WATCH_EVENT_PWR_BUTTON_PRESSED, on_pwr_button, NULL,
                                &s_pwr_button_subscription) != ESP_OK) {
         ESP_LOGW(TAG, "Couldn't subscribe to the PWR button: it won't take you home");
     }
 
-    switch_to(home_app, LV_SCREEN_LOAD_ANIM_NONE);
+    switch_to(config->home, LV_SCREEN_LOAD_ANIM_NONE);
 }
 
 void app_manager_open(const watch_app_t *app)
@@ -112,7 +114,7 @@ void app_manager_open(const watch_app_t *app)
 
 void app_manager_go_home(void)
 {
-    switch_to(s_home_app, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);  // home slides in from the left
+    switch_to(s_config->home, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);  // home slides in from the left
 }
 
 void app_manager_open_launcher(void)
