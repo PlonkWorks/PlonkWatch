@@ -6,6 +6,7 @@ managed_components/
 # sdkconfig is generated. Commit settings to sdkconfig.defaults instead.
 sdkconfig
 sdkconfig.old
+*.log
 
 # --- Editor / tooling ---
 .vscode/
@@ -20,3 +21,6 @@ compile_commands.json
 
 # --- OS junk ---
 .DS_Store
+
+# --- Flash backups (32 MB images: keep locally, never commit) ---
+backup/

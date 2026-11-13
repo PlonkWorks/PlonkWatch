@@ -1,0 +1,13 @@
+## IDF Component Manager manifest for PlonkWatch.
+## Versions follow Waveshare's known-good 02_lvgl_demo_v9 example.
+## Don't delete dependencies.lock: it pins the exact versions that were tested.
+dependencies:
+  idf: ">=6.0"
+
+  # Board support package: display (CO5300 over QSPI), touch, shared I2C bus, SD, audio.
+  waveshare/esp32_s3_touch_amoled_2_06:
+    version: "^2.0.0"
+
+  # UI library. The project uses LVGL 9 only. Never mix in LVGL 8.
+  lvgl/lvgl:
+    version: "9.5.0"

@@ -1,0 +1,11 @@
+# PlonkWatch partition table (32 MB flash).
+#
+# Kept simple for Phase 1: one app partition, no OTA. About 16 MB at the end is
+# deliberately left unallocated, so OTA app slots can be added later (Phase 5)
+# without moving the storage partition.
+#
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x6000
+phy_init, data, phy,      0xf000,   0x1000
+factory,  app,  factory,  0x10000,  8M
+storage,  data, littlefs, ,         8M
