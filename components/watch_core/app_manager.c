@@ -4,6 +4,7 @@
 #include "bsp/esp-bsp.h"
 
 #include "launcher.h"
+#include "theme.h"
 #include "watch_events.h"
 #include "watch_ui.h"
 
@@ -69,10 +70,9 @@ static void switch_to(const watch_app_t *app, lv_screen_load_anim_t slide)
         s_current_app->on_close();
     }
 
-    // 2. A fresh black screen for the new app.
+    // 2. A fresh screen for the new app, in the theme's background.
     lv_obj_t *screen = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    lv_obj_add_style(screen, theme_style_screen(), 0);
     lv_obj_add_event_cb(screen, on_gesture, LV_EVENT_GESTURE, NULL);
 
     // 3. Let the new app build its UI, then slide it in.
@@ -98,6 +98,7 @@ void watch_ui_unlock(void)
 void app_manager_start(const app_manager_config_t *config)
 {
     s_config = config;
+    theme_init();
 
     if (watch_events_subscribe(WATCH_EVENT_PWR_BUTTON_PRESSED, on_pwr_button, NULL,
                                &s_pwr_button_subscription) != ESP_OK) {

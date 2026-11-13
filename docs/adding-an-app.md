@@ -27,6 +27,7 @@ and cleaning up.
 
 #include <stdio.h>
 
+#include "theme.h"          // colors and fonts, by role (never hex values)
 #include "watch_app.h"      // the app interface (watch_app_t)
 #include "watch_events.h"   // the event bus
 #include "watch_ui.h"       // the display lock, for event handlers
@@ -51,20 +52,19 @@ static void on_battery(void *arg, esp_event_base_t base, int32_t id, void *data)
     const watch_battery_t *battery = data;
     if (!watch_ui_lock()) return;
     if (s_label != NULL) {
-        lv_obj_set_style_text_color(s_label, battery->percent < 20 ? lv_color_hex(0xFF5555)
-                                                                     : lv_color_white(), 0);
+        theme_text_role(s_label, battery->percent < 20 ? THEME_ROLE_WARN : THEME_ROLE_TEXT);
     }
     watch_ui_unlock();
 }
 
-// Build the UI. `screen` is a fresh black screen; the lock is held.
+// Build the UI. `screen` is a fresh screen in the theme's background; the lock is held.
 static void hello_open(lv_obj_t *screen)
 {
     s_ticks = 0;
     s_label = lv_label_create(screen);
     lv_label_set_text(s_label, "Hello!");
-    lv_obj_set_style_text_font(s_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(s_label, lv_color_white(), 0);
+    theme_text_font(s_label, THEME_FONT_BODY);
+    theme_text_role(s_label, THEME_ROLE_TEXT);
     lv_obj_center(s_label);
 
     s_timer = lv_timer_create(on_timer, 1000, NULL);
@@ -98,6 +98,7 @@ In `apps/CMakeLists.txt`, add your file to `SRCS`:
         "app_list.c"
         "watchface/watchface_app.c"
         "notifications/notifications_app.c"
+        "settings/settings_app.c"
         "system_info/system_info_app.c"
         "hello/hello_app.c"              # <- new
 ```
@@ -114,6 +115,7 @@ extern const watch_app_t HELLO_APP;    // (1) declare your app here
 ```c
 const watch_app_t *const WATCH_APPS[] = {
     &NOTIFICATIONS_APP,
+    &SETTINGS_APP,
     &SYSTEM_INFO_APP,
     &HELLO_APP,                          // (2) add your app here
 };
@@ -146,8 +148,10 @@ These come from [architecture.md](architecture.md) section 4, in app terms:
    `watch_ui_lock()` / `watch_ui_unlock()` and check your widget pointers aren't `NULL`.
 3. **Clean up in `on_close`.** Delete every `lv_timer`, unsubscribe every event, and set
    widget pointers to `NULL`. Don't delete the screen: the app manager does that.
-4. **Keep it dark.** Black backgrounds: black AMOLED pixels are switched off and cost no
-   battery.
+4. **Colors and fonts come from the theme, by role.** `theme_text_role(label, THEME_ROLE_DATA)`,
+   `theme_text_font(label, THEME_FONT_BODY)`, `theme_style_tile/card/wash()`. Never
+   `lv_color_hex()`: `theme.c` is the only file with color values (architecture.md, rule 7).
+   Mostly-black screens are cheapest: black AMOLED pixels are switched off.
 5. **Readable over clever.** Clear names, and comments that explain *why*.
 
 ## What's available to apps
@@ -161,4 +165,6 @@ These come from [architecture.md](architecture.md) section 4, in app terms:
 | `timekeeping.h` | the time and timezone (`timekeeping_is_valid()`, `timekeeping_get_timezone()`) |
 | `notifications.h` | the phone's notifications: `notifications_get()`, `_count()`, `_dismiss()` |
 | `display_text.h` | `display_text_prepare()`: make phone text drawable with our ASCII-only fonts (see the notifications app for the LVGL glyph check) |
-| `lvgl.h` | all of LVGL 9 (via `watch_app.h`). Fonts built in: Montserrat 16, 24, 48. |
+| `theme.h` | colors by role, the type scale (`THEME_FONT_SMALL/BODY/HUGE` = Montserrat 16/24/48), shared styles, spacing |
+| `settings.h` | your preferences, e.g. `settings_clock_24_hour()`. Changes post `WATCH_EVENT_SETTINGS_CHANGED`. |
+| `lvgl.h` | all of LVGL 9 (via `watch_app.h`) |

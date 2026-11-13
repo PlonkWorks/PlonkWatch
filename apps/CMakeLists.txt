@@ -6,6 +6,7 @@ idf_component_register(
         "app_list.c"
         "watchface/watchface_app.c"
         "notifications/notifications_app.c"
+        "settings/settings_app.c"
         "system_info/system_info_app.c"
     INCLUDE_DIRS "include"
     REQUIRES
@@ -13,6 +14,7 @@ idf_component_register(
         timekeeping
         phone_link
         notifications
+        settings
         esp_app_format
         esp_timer
         heap

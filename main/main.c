@@ -1,7 +1,7 @@
 // PlonkWatch: boot sequence.
 //
 // Starts everything in order, then hands the screen to the app manager:
-//   1. settings storage (NVS) and the event bus
+//   1. settings storage (NVS), the event bus, and your saved preferences
 //   2. display + touch (Waveshare BSP), and an I2C scan for the log
 //   3. drivers and services: power chip, real-time clock + timekeeping, IMU,
 //      vibration motor + notifications, and the phone link (Gadgetbridge over
@@ -31,6 +31,7 @@
 #include "timekeeping.h"
 #include "notifications.h"
 #include "phone_link.h"
+#include "settings.h"
 #include "watch_events.h"
 #include "app_manager.h"
 #include "app_list.h"
@@ -285,6 +286,7 @@ void app_main(void)
     // 1. Settings storage and the event bus.
     init_settings_storage();
     ESP_ERROR_CHECK(watch_events_init());
+    settings_init();   // your preferences (12/24-hour clock, ...), before any app reads them
 
     // 2. Display + touch. This also brings up the shared I2C bus.
     if (bsp_display_start() == NULL) {

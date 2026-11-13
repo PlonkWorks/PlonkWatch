@@ -11,12 +11,11 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 
+#include "theme.h"
 #include "timekeeping.h"
 #include "watch_app.h"
 #include "watch_events.h"
 
-#define TITLE_COLOR      0xFF8C1A   // PlonkWatch orange
-#define TEXT_COLOR       0xFFFFFF
 #define REFRESH_MS       2000
 
 static lv_obj_t *s_body_label;
@@ -67,16 +66,16 @@ static void refresh(lv_timer_t *timer)
 static void system_info_open(lv_obj_t *screen)
 {
     lv_obj_t *title = lv_label_create(screen);
-    lv_label_set_text(title, LV_SYMBOL_SETTINGS " System");
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(TITLE_COLOR), 0);
+    lv_label_set_text(title, LV_SYMBOL_DRIVE " System");
+    theme_text_font(title, THEME_FONT_BODY);
+    theme_text_role(title, THEME_ROLE_BRAND);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
 
     s_body_label = lv_label_create(screen);
     lv_label_set_long_mode(s_body_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_body_label, lv_pct(88));
-    lv_obj_set_style_text_font(s_body_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(s_body_label, lv_color_hex(TEXT_COLOR), 0);
+    theme_text_font(s_body_label, THEME_FONT_SMALL);
+    theme_text_role(s_body_label, THEME_ROLE_TEXT);
     lv_obj_align(s_body_label, LV_ALIGN_TOP_MID, 0, 80);
 
     s_refresh_timer = lv_timer_create(refresh, REFRESH_MS, NULL);
@@ -92,7 +91,7 @@ static void system_info_close(void)
 
 const watch_app_t SYSTEM_INFO_APP = {
     .name     = "System",
-    .icon     = LV_SYMBOL_SETTINGS,
+    .icon     = LV_SYMBOL_DRIVE,   // (the cog belongs to Settings)
     .on_open  = system_info_open,
     .on_close = system_info_close,
 };

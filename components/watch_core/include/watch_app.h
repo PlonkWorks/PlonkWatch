@@ -12,7 +12,8 @@ typedef struct {
     // built into the Montserrat fonts). Image icons can come later.
     const char *icon;
 
-    // Build the app's UI onto `screen` (a fresh, black, full-size screen).
+    // Build the app's UI onto `screen` (a fresh, full-size screen already in
+    // the theme's background, text color and font: see theme.h).
     // Runs with the display lock held, in the LVGL task.
     void (*on_open)(lv_obj_t *screen);
 
