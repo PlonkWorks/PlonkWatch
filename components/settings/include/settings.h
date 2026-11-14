@@ -4,11 +4,13 @@
 // Changing one posts WATCH_EVENT_SETTINGS_CHANGED, so anything showing it
 // (the watch face, say) can update straight away.
 //
-// Adding a setting: a getter + setter here, a field + NVS key in settings.c,
+// Adding a setting: a getter + setter here, a value + NVS key in settings.c,
 // and a row in apps/settings/settings_app.c.
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 // Load the saved settings (or the defaults). Call once at boot, after NVS is
@@ -18,3 +20,15 @@ esp_err_t settings_init(void);
 // Clock format: false = 12-hour ("1:05 PM", the default), true = 24-hour ("13:05").
 bool settings_clock_24_hour(void);
 esp_err_t settings_set_clock_24_hour(bool use_24_hour);
+
+// Screen timeout: seconds without a touch before the screen turns off.
+// Only these values are allowed (anything else is ignored), default 15.
+#define SETTINGS_SCREEN_TIMEOUT_CHOICE_COUNT 5
+extern const uint8_t SETTINGS_SCREEN_TIMEOUT_CHOICES[SETTINGS_SCREEN_TIMEOUT_CHOICE_COUNT];
+uint8_t settings_screen_timeout_s(void);
+esp_err_t settings_set_screen_timeout_s(uint8_t seconds);
+
+// Tap to wake: does touching the dark screen turn it on? (Default on. The PWR
+// button always wakes it.)
+bool settings_tap_to_wake(void);
+esp_err_t settings_set_tap_to_wake(bool enabled);

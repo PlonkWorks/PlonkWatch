@@ -24,8 +24,8 @@ typedef enum {
     WATCH_EVENT_NOTIFICATION_ADDED,     // a notification arrived (or was updated). data: watch_notification_event_t
     WATCH_EVENT_NOTIFICATION_REMOVED,   // one went away. data: watch_notification_event_t
     WATCH_EVENT_BATTERY_CHANGED,        // data: watch_battery_t
-    WATCH_EVENT_SCREEN_ON,              // (power, epic #5)
-    WATCH_EVENT_SCREEN_OFF,             // (power, epic #5)
+    WATCH_EVENT_SCREEN_ON,              // the screen turned on (components/power). No data.
+    WATCH_EVENT_SCREEN_OFF,             // the screen turned off. No data.
     WATCH_EVENT_WRIST_RAISED,           // (power, epic #5)
     WATCH_EVENT_PWR_BUTTON_PRESSED,     // a short press of the PWR button. No data.
     WATCH_EVENT_SETTINGS_CHANGED,       // a setting changed (settings.h): re-read what you show. No data.

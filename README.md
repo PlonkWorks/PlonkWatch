@@ -26,8 +26,19 @@ restore" in the hardware doc.
 | Swipe **up** on the watch face | Notifications |
 | Swipe **left** on the watch face | Apps: Notifications, **Settings**, System |
 | Swipe **right**, or press **PWR** | Back to the watch face |
+| Press **PWR** on the watch face | Screen off |
+| Press **PWR**, or tap, while the screen is off | Screen on (a waking tap does nothing else) |
 
-**Settings** (saved, so they survive reboots): **24-hour clock** (off by default: `1:05 PM`).
+The screen turns itself off after the **Screen timeout** with no touch, going back to the watch
+face first. Notifications buzz but leave it dark.
+
+**Settings** (saved, so they survive reboots):
+
+| Setting | Default |
+|---|---|
+| 24-hour clock | off (`1:05 PM`) |
+| Screen timeout (tap the row to change) | 15 s (5 / 10 / 15 / 30 / 60) |
+| Tap to wake | on |
 
 The look is the PlonkLab neon theme, on true black (see `docs/architecture.md`, rule 7).
 

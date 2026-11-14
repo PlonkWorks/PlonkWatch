@@ -173,6 +173,6 @@ direct_dependencies:
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_2_06
-manifest_hash: 28f774f1fb87ac6c90b56c773745cd6f7468b393e14c91addfc2dbd11667d655
+manifest_hash: a978a103cea64c42473b60a3c8b32d9f3bad34df47ad87978a621f760ce6169b
 target: esp32s3
 version: 3.0.0
