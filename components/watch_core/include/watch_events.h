@@ -26,7 +26,7 @@ typedef enum {
     WATCH_EVENT_BATTERY_CHANGED,        // data: watch_battery_t
     WATCH_EVENT_SCREEN_ON,              // the screen turned on (components/power). No data.
     WATCH_EVENT_SCREEN_OFF,             // the screen turned off. No data.
-    WATCH_EVENT_WRIST_RAISED,           // (power, epic #5)
+    WATCH_EVENT_WRIST_RAISED,           // you lifted your wrist to look (components/power/raise.c). No data.
     WATCH_EVENT_PWR_BUTTON_PRESSED,     // a short press of the PWR button. No data.
     WATCH_EVENT_SETTINGS_CHANGED,       // a setting changed (settings.h): re-read what you show. No data.
 } watch_event_id_t;

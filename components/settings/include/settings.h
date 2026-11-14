@@ -32,3 +32,7 @@ esp_err_t settings_set_screen_timeout_s(uint8_t seconds);
 // button always wakes it.)
 bool settings_tap_to_wake(void);
 esp_err_t settings_set_tap_to_wake(bool enabled);
+
+// Raise to wake: does lifting your wrist to look turn the screen on? (Default on.)
+bool settings_raise_to_wake(void);
+esp_err_t settings_set_raise_to_wake(bool enabled);

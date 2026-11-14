@@ -303,6 +303,15 @@ Behaviour to design around:
   chip. We only use the low-power rates (e.g. 21 Hz), which work.
 - Wake-on-motion verified end to end with the vibration motor as the shaker: INT1 → GPIO21 →
   STATUS1 = `0x04` (bit 2) on every buzz, with no events while still.
+- **Axes on the wrist** *(measured 2026-11-13, worn on the left wrist, milli-g)*:
+
+  | Axis | Points | Arm hanging | Flat on a desk | Looking at the watch |
+  |---|---|---|---|---|
+  | x | along the forearm, + toward the hand | ≈ −1000 | ≈ −200 … +100 | +500 … +870 |
+  | y | across the wrist (roll) | ≈ 0 (gravity is all on x) | ±400 while typing | within ±160 |
+  | z | through the screen, − = face up | ≈ 0 | ≈ −1000 | −300 … −820 |
+
+  On the right wrist x and y would flip sign; raise-to-wake is tuned for the left only.
 - **The motor shakes the board by only 10–53 mg**, so at the 100 mg threshold a notification
   buzz won't wake the watch. Keep the threshold above that.
 - Waveshare's `waveshare/qmi8658` component never sends the CTRL9 command that applies the

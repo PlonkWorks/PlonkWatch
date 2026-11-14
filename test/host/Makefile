@@ -13,6 +13,7 @@ LDLIBS  := -lm
 
 PHONE_LINK    := ../../components/phone_link
 NOTIFICATIONS := ../../components/notifications
+POWER         := ../../components/power
 
 BUILD := build
 
@@ -32,10 +33,19 @@ $(BUILD)/test_notifications: test_notifications.c check.h \
 	$(CC) $(CFLAGS) -Wno-unused-parameter -I$(NOTIFICATIONS)/include -o $@ test_notifications.c \
 	      $(NOTIFICATIONS)/notification_store.c $(NOTIFICATIONS)/display_text.c $(LDLIBS)
 
+$(BUILD)/test_raise: test_raise.c check.h raise_recordings.h \
+                     $(POWER)/raise_detector.c $(POWER)/include/raise_detector.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -I$(POWER)/include -o $@ test_raise.c $(POWER)/raise_detector.c $(LDLIBS)
+
+# raise_recordings.h is generated from the recording; regenerate it with
+#   python3 make_raise_recordings.py > raise_recordings.h
+
 # Runs every test program, even if an earlier one fails, then fails if any did.
-test: $(BUILD)/test_phone_link $(BUILD)/test_notifications
+TESTS := test_phone_link test_notifications test_raise
+test: $(addprefix $(BUILD)/,$(TESTS))
 	@status=0; \
-	for t in test_phone_link test_notifications; do \
+	for t in $(TESTS); do \
 	    echo "=== $$t"; ./$(BUILD)/$$t || status=1; \
 	done; \
 	exit $$status

@@ -198,7 +198,7 @@ with color values in it.
 - **Screen** (`components/power/screen.c`, done 2026-11-13):
   ```
   on  ──(no touch for "Screen timeout": 5/10/15/30/60 s, default 15)──▶ go home, then off
-  off ──(PWR, or a tap if "Tap to wake" is on; later a wrist raise)──▶ on, showing the time
+  off ──(PWR; a wrist raise if "Raise to wake" is on; a tap if "Tap to wake" is on)──▶ on, showing the time
   ```
   - **PWR while on:** on the watch face → screen off; anywhere else → home.
   - **"Off" = panel brightness 0** (DCS command 0x51 via `bsp_display_brightness_set`, the only
@@ -212,19 +212,32 @@ with color values in it.
 - **Notifications buzz; they don't light the screen** (Aaron, 2026-11-13). You choose
   whether to look. *Proposed:* a raise within about 10 s of a buzz opens that notification
   instead of the watch face.
-- **Raise-to-wake runs in two steps**, because the IMU publishes no data while it watches
-  for motion (hardware.md section 5):
+- **Raise-to-wake** (`components/power/raise.c` + `raise_detector.c`, done 2026-11-13) runs in
+  two steps, because the IMU publishes no data while it watches for motion (hardware.md
+  section 5):
   ```
   IMU in wake-on-motion (lowest power, no data)
-     │  movement > threshold → INT1 → GPIO21
+     │  movement > 100 mg → INT1 → GPIO21
+     │  (ignored if the screen is already on, or "Raise to wake" is off)
      ▼
-  stream at 21 Hz for a moment → read orientation → a raise? → screen on
-     │  not a raise
+  stream at 21 Hz for up to 2.5 s, feeding each sample to raise_detector
+     │  a raise → WRIST_RAISED → screen.c turns the screen on
      ▼
   back to wake-on-motion
   ```
-  The threshold starts at 100 mg (above the motor's own 10–53 mg shake) and gets tuned on
-  Aaron's wrist.
+  - **The rule** (milli-g, axes in hardware.md section 5): the arm was **down** (x ≤ 100)
+    within the last 2 s, then held in the **looking pose** for 4 samples in a row (≈ 190 ms):
+    x ≥ 400 (hand above the elbow), z ≤ −200 (face toward your eyes), |y| ≤ 400 (not rolled
+    sideways). After a raise it waits 1.5 s before reporting another.
+  - **Where the numbers came from:** a recording of Aaron's **left** wrist (raises, lazy tilts,
+    typing, reaching, arm to the side, resting), replayed in `test/host/test_raise.c`. Every
+    raise is caught and nothing else wakes it. Raises peaked at x = +500…+870; nothing else
+    went above +300.
+  - **Verified on the wrist** (2026-11-13, an untethered grocery trip): raises woke it; typing,
+    walking and reaching left it dark.
+  - **Known limits:** a lazy tilt with the arm already on the desk doesn't wake it (it looks
+    like typing; tap to wake covers it). It's tuned for the left wrist only.
+  - The 100 mg threshold sits above the motor's own 10–53 mg shake, so a buzz can't start it.
 - **Normal idle = light sleep with BLE connected.** Every wake source works in light sleep,
   including touch (GPIO38) and the RTC alarm (GPIO39).
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
@@ -234,6 +247,11 @@ with color values in it.
   schematic confirms **no 32.768 kHz crystal on the ESP32**, so BLE light sleep has to run
   from the internal RC oscillator or keep the 40 MHz crystal on. It's measured in Phase 1
   (epic #5) before the battery target is fixed.
+- **First real-wear result** (2026-11-13, Aaron): **100 % → 20 % in about 1 h 45 min**. With
+  the recommended 400 mAh cell that's roughly 180 mA average, close to Waveshare's own
+  "screen off: 3–4 h". It's expected at this stage: power management isn't on yet
+  (`CONFIG_PM_ENABLE` is unset, the CPU runs at 240 MHz all the time, there's no light sleep),
+  and "screen off" only sets brightness to 0. That's where the battery work starts.
 - **Rail switching** (from the schematic's rail map, hardware.md section 5): ALDO1 = audio,
   ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. These are the knobs
   for deeper power saving. Each one is a deliberate, tested decision, never a default.
