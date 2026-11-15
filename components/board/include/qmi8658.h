@@ -52,9 +52,15 @@ esp_err_t qmi8658_start_streaming(void);
 esp_err_t qmi8658_start_motion_wake(uint8_t threshold_mg);
 
 // Read and clear the motion status. Call this after INT1 goes high.
-// Reading STATUS1 also resets INT1 to low, ready for the next movement.
+// ⚠ The datasheet says reading STATUS1 also resets INT1 to low; on our chip it
+// doesn't always (quirk 8 in qmi8658.c). Re-arm with start_motion_wake() if
+// INT1 is still high afterwards.
 // `raw_status1` is optional (may be NULL): the raw register, for diagnostics.
 esp_err_t qmi8658_check_motion(bool *motion_detected, uint8_t *raw_status1);
 
 // Read the latest acceleration. Only fresh in STREAMING mode.
 esp_err_t qmi8658_read_accel(qmi8658_accel_t *accel);
+
+// The mode this driver last put the chip in: "off", "streaming" or
+// "motion wake". For diagnostics: it's what we ASKED for, not read back.
+const char *qmi8658_mode_name(void);

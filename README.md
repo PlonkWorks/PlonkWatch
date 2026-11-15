@@ -44,6 +44,24 @@ face first. Notifications buzz but leave it dark.
 
 The look is the PlonkLab neon theme, on true black (see `docs/architecture.md`, rule 7).
 
+## Measuring the battery
+
+The watch keeps a record of its latest run on battery. Charge it, unplug, wear it for a few
+hours, plug it back into the PC, then:
+
+```bash
+python tools/power_report.py
+```
+
+It prints how long it ran, the battery % and voltage at each end, the rate (% per hour, and
+hours from full to empty), and how much of the time the chip spent in light sleep. For hunting
+down a battery drain it also shows CPU use per task and interrupts per wake pin (see
+`docs/architecture.md` section 6). While it's plugged into a PC the watch never sleeps (so
+logs and flashing work), so measure on battery.
+
+Latest result (2026-11-14): **about 15% per hour, roughly 7 hours from full to empty**, up from
+about 2 hours before light sleep.
+
 ## Connecting your phone (Android)
 
 The watch talks to **Gadgetbridge**, an open-source companion app with no cloud.

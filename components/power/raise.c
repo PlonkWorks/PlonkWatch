@@ -1,6 +1,7 @@
 #include "raise.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 
 #include "esp_check.h"
 #include "esp_log.h"
@@ -9,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "light_sleep.h"
 #include "qmi8658.h"
 #include "raise_detector.h"
 #include "screen.h"
@@ -25,6 +27,10 @@ static const char *TAG = "raise";
 #define WATCH_WINDOW_MS          2500
 #define FRESH_SAMPLE_TIMEOUT_MS  500
 #define SAMPLE_POLL_MS           10            // the IMU makes a sample every ~48 ms
+// If INT1 is STILL high even after re-arming wake-on-motion (see
+// make_sure_int1_is_low), wait this long before listening again, so a stuck
+// pin can't make the task spin (and keep the chip awake).
+#define STUCK_INT1_BACKOFF_MS    500
 #define RAISE_TASK_STACK         4096
 #define RAISE_TASK_PRIORITY      5
 
@@ -34,8 +40,27 @@ static TaskHandle_t s_raise_task;
 // moment ago"), just like the recordings it was tested on.
 static raise_detector_t s_detector;
 
+// How INT1 behaves after we've handled it, for the `power` report. Written by
+// raise_task, read by the console task, so guarded by a spinlock.
+typedef struct {
+    // Times reading STATUS1 left INT1 high, so we re-armed wake-on-motion.
+    uint32_t left_high_by_read;
+    // INT1 high even after re-arming: how often, and for how long.
+    bool     stuck_now;
+    int64_t  stuck_since_us;
+    uint32_t episodes;
+    int64_t  finished_episodes_us;   // total time of the episodes that have ended
+} stuck_int1_t;
+
+static stuck_int1_t s_stuck;
+static portMUX_TYPE s_stuck_lock = portMUX_INITIALIZER_UNLOCKED;
+
 static void IRAM_ATTR imu_int1_isr(void *unused)
 {
+    // Level-triggered (light_sleep.h): mask the pin until raise_task has read
+    // STATUS1, which sets INT1 low again.
+    gpio_intr_disable(IMU_INT1_GPIO);
+
     BaseType_t higher_priority_task_woken = pdFALSE;
     vTaskNotifyGiveFromISR(s_raise_task, &higher_priority_task_woken);
     portYIELD_FROM_ISR(higher_priority_task_woken);
@@ -94,31 +119,117 @@ static bool watch_for_raise(void)
     return false;
 }
 
-static void raise_task(void *unused)
+// INT1 went high: was it a movement, and was that movement a raise?
+// `status1` gets the raw STATUS1 that was read, for the stuck-pin log.
+static void handle_int1(uint8_t *status1)
 {
-    while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // sleep until INT1 rises
+    // INT1 can also pulse for other reasons, so check STATUS1 rather than
+    // trusting the pin. (Reading it is meant to reset INT1 too, but doesn't
+    // always: see make_sure_int1_is_low.)
+    bool motion = false;
+    qmi8658_check_motion(&motion, status1);
+    if (!motion) {
+        return;
+    }
 
-        // INT1 can also pulse for other reasons, so check STATUS1 rather than
-        // trusting the pin. Reading it also resets INT1 for the next motion.
-        bool motion = false;
-        qmi8658_check_motion(&motion, NULL);
-        if (!motion) {
-            continue;
-        }
+    // Nothing to wake (screen on), or not wanted: stay in wake-on-motion.
+    if (screen_is_on() || !settings_raise_to_wake()) {
+        return;
+    }
 
-        // Nothing to wake (screen on), or not wanted: stay in wake-on-motion.
-        if (screen_is_on() || !settings_raise_to_wake()) {
-            continue;
-        }
+    if (watch_for_raise()) {
+        watch_events_post(WATCH_EVENT_WRIST_RAISED, NULL, 0);
+    }
+    if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {
+        ESP_LOGE(TAG, "Could not re-arm wake-on-motion");
+    }
+}
 
-        if (watch_for_raise()) {
-            watch_events_post(WATCH_EVENT_WRIST_RAISED, NULL, 0);
-        }
+// Keep track of INT1 staying high. Logs once when it gets stuck and once when
+// it lets go, not on every retry.
+static void note_int1_level(bool still_high, uint8_t status1)
+{
+    const int64_t now_us = esp_timer_get_time();
+    bool started = false;
+    int64_t ended_after_us = -1;
+
+    taskENTER_CRITICAL(&s_stuck_lock);
+    if (still_high && !s_stuck.stuck_now) {
+        s_stuck.stuck_now = true;
+        s_stuck.stuck_since_us = now_us;
+        s_stuck.episodes++;
+        started = true;
+    } else if (!still_high && s_stuck.stuck_now) {
+        s_stuck.stuck_now = false;
+        ended_after_us = now_us - s_stuck.stuck_since_us;
+        s_stuck.finished_episodes_us += ended_after_us;
+    }
+    taskEXIT_CRITICAL(&s_stuck_lock);
+
+    if (started) {
+        ESP_LOGW(TAG, "INT1 stuck high even after re-arming (STATUS1 was 0x%02X), IMU mode \"%s\"; "
+                 "checking every %d ms", status1, qmi8658_mode_name(), STUCK_INT1_BACKOFF_MS);
+    } else if (ended_after_us >= 0) {
+        ESP_LOGI(TAG, "INT1 low again after %lld ms", ended_after_us / 1000);
+    }
+}
+
+// INT1 must be low before we listen again: it's a level-triggered interrupt
+// AND a light-sleep wake pin, so a high INT1 means no sleep.
+//
+// Datasheet 9.3 says reading STATUS1 resets INT1, but on our chip it doesn't
+// always. Seen 2026-11-14: INT1 stayed high for minutes with the watch still
+// on the desk, while STATUS1 was read every 500 ms. Re-arming wake-on-motion
+// should reset it: datasheet 9.4 says that on arming, "the selected interrupt
+// pin is configured according to the settings" (idle low). The `power` report
+// counts whether that's enough.
+static void make_sure_int1_is_low(uint8_t status1)
+{
+    bool still_high = gpio_get_level(IMU_INT1_GPIO) == 1;
+    if (still_high) {
+        taskENTER_CRITICAL(&s_stuck_lock);
+        s_stuck.left_high_by_read++;
+        taskEXIT_CRITICAL(&s_stuck_lock);
+
         if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {
             ESP_LOGE(TAG, "Could not re-arm wake-on-motion");
         }
+        still_high = gpio_get_level(IMU_INT1_GPIO) == 1;
     }
+
+    note_int1_level(still_high, status1);
+    if (still_high) {
+        vTaskDelay(pdMS_TO_TICKS(STUCK_INT1_BACKOFF_MS));
+    }
+}
+
+static void raise_task(void *unused)
+{
+    while (true) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // sleep until INT1 goes high
+        uint8_t status1 = 0;
+        handle_int1(&status1);
+        make_sure_int1_is_low(status1);
+        gpio_intr_enable(IMU_INT1_GPIO);   // listen for the next movement
+    }
+}
+
+void raise_print_power_report(void)
+{
+    taskENTER_CRITICAL(&s_stuck_lock);
+    const stuck_int1_t stuck = s_stuck;
+    taskEXIT_CRITICAL(&s_stuck_lock);
+
+    int64_t total_us = stuck.finished_episodes_us;
+    if (stuck.stuck_now) {
+        total_us += esp_timer_get_time() - stuck.stuck_since_us;
+    }
+    printf("power: IMU INT1 left high by a STATUS1 read: %lu times (re-armed each time)\n",
+           (unsigned long)stuck.left_high_by_read);
+    printf("power: IMU INT1 stuck high even after re-arming: %lu times, %.0f s in total "
+           "(now: %s; IMU mode \"%s\")\n",
+           (unsigned long)stuck.episodes, total_us / 1e6, stuck.stuck_now ? "STUCK" : "ok",
+           qmi8658_mode_name());
 }
 
 esp_err_t raise_start(i2c_master_bus_handle_t bus)
@@ -138,15 +249,9 @@ esp_err_t raise_start(i2c_master_bus_handle_t bus)
                                     &s_raise_task) == pdPASS, ESP_ERR_NO_MEM, TAG, "task");
 
     // INT1 idles low and goes high on motion; pull down so it never floats.
-    const gpio_config_t int1_config = {
-        .pin_bit_mask = 1ULL << IMU_INT1_GPIO,
-        .mode         = GPIO_MODE_INPUT,
-        .pull_up_en   = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,
-        .intr_type    = GPIO_INTR_POSEDGE,
-    };
-    ESP_RETURN_ON_ERROR(gpio_config(&int1_config), TAG, "INT1 pin");
-    ESP_RETURN_ON_ERROR(gpio_isr_handler_add(IMU_INT1_GPIO, imu_int1_isr, NULL), TAG, "INT1 interrupt");
+    // It also wakes the chip from light sleep.
+    ESP_RETURN_ON_ERROR(light_sleep_wake_pin(IMU_INT1_GPIO, "IMU INT1", 1, GPIO_PULLDOWN_ONLY, imu_int1_isr, NULL),
+                        TAG, "INT1 pin");
 
     // Arm wake-on-motion LAST, so no interrupt can arrive before we're listening.
     ESP_RETURN_ON_ERROR(qmi8658_start_motion_wake(MOTION_THRESHOLD_MG), TAG, "wake-on-motion");

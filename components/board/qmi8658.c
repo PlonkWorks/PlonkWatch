@@ -62,6 +62,11 @@ static const char *TAG = "qmi8658";
 //      orientation after a wake, switch to streaming mode. Tested.
 //   7. The sample timestamp restarts from 0 whenever the accelerometer is
 //      re-enabled, so "fresh" means "different from before", not "bigger". Tested.
+//   8. Datasheet Rev 0.9 section 9.3 says reading STATUS1 resets INT1 to its
+//      initial value. Not always on our chip: seen 2026-11-14, INT1 stayed
+//      high for minutes, with the watch still on a desk in wake-on-motion
+//      mode, while STATUS1 was read every 500 ms. raise.c re-arms
+//      wake-on-motion when that happens (9.4: arming sets the pin up afresh).
 // Wake-on-motion end to end (tested with the vibration motor as the shaker):
 // motion sets STATUS1 bit 2 (0x04), as datasheet 9.3 says; the register table
 // calling STATUS1 bits 7:1 "reserved" is wrong. The motor shakes the board by
@@ -339,4 +344,14 @@ esp_err_t qmi8658_read_accel(qmi8658_accel_t *accel)
     accel->y_mg = (int16_t)((int32_t)y * 1000 / ACCEL_LSB_PER_G);
     accel->z_mg = (int16_t)((int32_t)z * 1000 / ACCEL_LSB_PER_G);
     return ESP_OK;
+}
+
+const char *qmi8658_mode_name(void)
+{
+    switch (s_mode) {
+    case MODE_OFF:         return "off";
+    case MODE_STREAMING:   return "streaming";
+    case MODE_MOTION_WAKE: return "motion wake";
+    }
+    return "unknown";
 }

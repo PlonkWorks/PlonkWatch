@@ -189,6 +189,17 @@ Notes:
 
   For a real watch this means aggressive sleep is **mandatory**, not optional.
 - **Battery percentage is approximate.** Waveshare says voltage is the real measure.
+- **Light sleep on this board** *(ESP-IDF v6.0.2 source, 2026-11-13; details in
+  architecture.md section 6)*:
+  - Bluetooth has to keep its sleep clock on the **main 40 MHz crystal** (powered during light
+    sleep), because there's no 32.768 kHz crystal. Without
+    `CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP` Bluetooth blocks light sleep entirely.
+  - Only a **level** can wake the S3 from light sleep, never an edge, and any GPIO can do it
+    (deep sleep is different: GPIO0–21 only, see "Wake sources" below).
+  - In light sleep every pin is disconnected unless exempted: our firmware keeps **GPIO8
+    (LCD reset), GPIO9 (touch reset) and GPIO12 (LCD chip-select)** driving.
+  - A wake pin that **stays** at its wake level stops the chip sleeping at all. That's why the
+    IMU's INT1 must be reset after each event (see "Motion sensor" below).
 - Heat: about 46 °C peak (AXP2101 reading) after 30 min of Wi-Fi STA+AP while charging at 20 °C ambient.
 
 ### Power rails *(schematic)*
@@ -303,6 +314,13 @@ Behaviour to design around:
   chip. We only use the low-power rates (e.g. 21 Hz), which work.
 - Wake-on-motion verified end to end with the vibration motor as the shaker: INT1 → GPIO21 →
   STATUS1 = `0x04` (bit 2) on every buzz, with no events while still.
+- **Reading STATUS1 doesn't always reset INT1** *(seen 2026-11-14)*. Datasheet Rev 0.9
+  section 9.3 says the read resets INT1 to its initial value (low, for us). On our chip INT1
+  once stayed high for minutes, with the watch still on a desk, while STATUS1 was read every
+  500 ms. Re-arming wake-on-motion resets it (9.4: arming "configures the pin according to the
+  settings"). Over an hour of wear the read left INT1 high 44 times; re-arming fixed it every
+  time. `raise.c` does this, because a high INT1 is also a light-sleep wake signal: while it
+  stays high, the chip can't sleep.
 - **Axes on the wrist** *(measured 2026-11-13, worn on the left wrist, milli-g)*:
 
   | Axis | Points | Arm hanging | Flat on a desk | Looking at the watch |

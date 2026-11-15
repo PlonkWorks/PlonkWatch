@@ -6,17 +6,24 @@
 //   3. drivers and services: power chip, real-time clock + timekeeping,
 //      raise-to-wake (IMU), vibration motor + notifications, and the phone
 //      link (Gadgetbridge over Bluetooth LE)
-//   4. small bring-up services that POST events (battery, PWR button)
-//   5. the developer console (set time/timezone from the PC)
+//   4. small services that POST events: the battery poll (here) and the PWR
+//      button (components/power)
+//   5. the developer console (set time/timezone, battery report, from the PC)
 //   6. the app manager, which shows the watch face
 //   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake
+//   8. automatic light sleep (components/power): the chip sleeps whenever
+//      the screen is off and nothing needs it
 //
-// The bring-up services in this file are temporary homes: they move into
+// The battery service in this file is a temporary home: it moves into
 // components/power with the power epic (#5). See docs/architecture.md.
 
 #include <time.h>
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "bsp/esp-bsp.h"
@@ -31,6 +38,8 @@
 #include "timekeeping.h"
 #include "notifications.h"
 #include "phone_link.h"
+#include "light_sleep.h"
+#include "pwr_button.h"
 #include "raise.h"
 #include "screen.h"
 #include "settings.h"
@@ -50,6 +59,41 @@ static const char *TAG = "plonkwatch";
 // ---------------------------------------------------------------------------
 #define BATTERY_POLL_PERIOD_MS 5000
 
+// The latest stretch on battery: where it started and where it got to. The
+// `power` console command reports it, as the battery measurement for the power
+// epic (#5). Written by battery_task, read by the console task.
+typedef struct {
+    bool     recorded;      // false until the watch has run on battery at all
+    bool     ongoing;       // true while still unplugged
+    int64_t  start_us, last_us;
+    uint8_t  start_percent, last_percent;
+    uint16_t start_mv, last_mv;
+} battery_run_t;
+
+static battery_run_t s_battery_run;
+static portMUX_TYPE s_battery_run_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static void track_battery_run(const watch_battery_t *battery)
+{
+    const int64_t now_us = esp_timer_get_time();
+    taskENTER_CRITICAL(&s_battery_run_lock);
+    if (battery->usb_connected) {
+        s_battery_run.ongoing = false;      // the run ended at the last reading on battery
+    } else {
+        if (!s_battery_run.ongoing) {       // just unplugged (or booted on battery): a new run
+            s_battery_run.recorded      = true;
+            s_battery_run.ongoing       = true;
+            s_battery_run.start_us      = now_us;
+            s_battery_run.start_percent = battery->percent;
+            s_battery_run.start_mv      = battery->millivolts;
+        }
+        s_battery_run.last_us      = now_us;
+        s_battery_run.last_percent = battery->percent;
+        s_battery_run.last_mv      = battery->millivolts;
+    }
+    taskEXIT_CRITICAL(&s_battery_run_lock);
+}
+
 static void battery_task(void *unused)
 {
     watch_battery_t last_logged = {0};
@@ -64,6 +108,7 @@ static void battery_task(void *unused)
                 .usb_connected = status.usb_power_good,
             };
             watch_events_post(WATCH_EVENT_BATTERY_CHANGED, &battery, sizeof(battery));
+            track_battery_run(&battery);
 
             // Log only when something you'd notice changes, not every 5 s.
             if (battery.percent != last_logged.percent || battery.charging != last_logged.charging ||
@@ -80,55 +125,8 @@ static void battery_task(void *unused)
 }
 
 // ---------------------------------------------------------------------------
-// PWR button: post WATCH_EVENT_PWR_BUTTON_PRESSED on a short press.
-// GPIO10 (SYS_OUT) is HIGH while the button is pressed (schematic: a MOSFET
-// mirrors the AXP2101's PWRON line). Holding it ~6 s still powers the watch
-// off: the AXP2101 does that by itself.
+// Interrupt pins: the PWR button and the IMU's INT1, both in components/power
 // ---------------------------------------------------------------------------
-#define PWR_BUTTON_GPIO        GPIO_NUM_10
-#define PWR_DEBOUNCE_MS        30    // the level must still be high after this
-#define PWR_REPEAT_GUARD_MS    300   // ignore bounces/repeats closer than this
-
-static TaskHandle_t s_pwr_button_task;
-
-static void IRAM_ATTR pwr_button_isr(void *unused)
-{
-    BaseType_t higher_priority_task_woken = pdFALSE;
-    vTaskNotifyGiveFromISR(s_pwr_button_task, &higher_priority_task_woken);
-    portYIELD_FROM_ISR(higher_priority_task_woken);
-}
-
-static void pwr_button_task(void *unused)
-{
-    int64_t last_press_us = 0;
-    while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        vTaskDelay(pdMS_TO_TICKS(PWR_DEBOUNCE_MS));
-        const int64_t now_us = esp_timer_get_time();
-        if (gpio_get_level(PWR_BUTTON_GPIO) == 1 && now_us - last_press_us > PWR_REPEAT_GUARD_MS * 1000LL) {
-            last_press_us = now_us;
-            ESP_LOGI(TAG, "PWR button pressed");
-            watch_events_post(WATCH_EVENT_PWR_BUTTON_PRESSED, NULL, 0);
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Interrupt pins: the PWR button here; the IMU's INT1 in components/power/raise.c
-// ---------------------------------------------------------------------------
-static esp_err_t watch_rising_edge(gpio_num_t pin, gpio_pull_mode_t pull, gpio_isr_t isr)
-{
-    const gpio_config_t config = {
-        .pin_bit_mask = 1ULL << pin,
-        .mode         = GPIO_MODE_INPUT,
-        .pull_up_en   = GPIO_PULLUP_DISABLE,
-        .pull_down_en = (pull == GPIO_PULLDOWN_ONLY) ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
-        .intr_type    = GPIO_INTR_POSEDGE,
-    };
-    ESP_ERROR_CHECK(gpio_config(&config));
-    return gpio_isr_handler_add(pin, isr, NULL);
-}
-
 static void start_interrupt_services(void)
 {
     // The BSP has usually installed the shared GPIO interrupt service already
@@ -139,9 +137,9 @@ static void start_interrupt_services(void)
         return;
     }
 
-    // PWR button: GPIO10 has an external 10 k pull-up, so no internal pull.
-    xTaskCreate(pwr_button_task, "pwr_button", 3072, NULL, 6, &s_pwr_button_task);
-    ESP_ERROR_CHECK(watch_rising_edge(PWR_BUTTON_GPIO, GPIO_FLOATING, pwr_button_isr));
+    if (pwr_button_start() != ESP_OK) {
+        ESP_LOGE(TAG, "PWR button failed to start");
+    }
 
     // IMU: raise-to-wake (components/power/raise.c).
     if (raise_start(bsp_i2c_get_handle()) != ESP_OK) {
@@ -171,9 +169,90 @@ static esp_err_t console_set_timezone(const char *posix_tz)
     return err;
 }
 
+// `power`: how fast the battery went down on its latest run on battery, and how
+// much of the time the chip spent in light sleep. Lines start with "power:" so
+// tools/power_report.py can pick them out of the log.
+#define MINUTES_TOO_SHORT_TO_JUDGE 20   // under this, 1% steps make the rate meaningless
+#define MAX_TASKS_IN_REPORT        40   // we run about 25 tasks
+
+static int busiest_task_first(const void *a, const void *b)
+{
+    const TaskStatus_t *task_a = a;
+    const TaskStatus_t *task_b = b;
+    if (task_a->ulRunTimeCounter == task_b->ulRunTimeCounter) {
+        return 0;
+    }
+    return (task_a->ulRunTimeCounter > task_b->ulRunTimeCounter) ? -1 : 1;
+}
+
+// How much CPU each task has used since boot, busiest first, as a % of ONE
+// core. Light sleep needs BOTH cores idle, so "IDLE0" and "IDLE1" should be
+// near 100% while the screen is off; a low one means a task on that core
+// never rests. Needs CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS.
+static void print_cpu_per_task(void)
+{
+    static TaskStatus_t tasks[MAX_TASKS_IN_REPORT];   // static: too big for the console task's stack
+    configRUN_TIME_COUNTER_TYPE microseconds_since_boot = 0;
+    const UBaseType_t task_count = uxTaskGetSystemState(tasks, MAX_TASKS_IN_REPORT, &microseconds_since_boot);
+    if (task_count == 0 || microseconds_since_boot == 0) {
+        printf("power: (no CPU-per-task numbers: over %d tasks?)\n", MAX_TASKS_IN_REPORT);
+        return;
+    }
+    qsort(tasks, task_count, sizeof(tasks[0]), busiest_task_first);
+
+    printf("power: CPU per task since boot, %% of one core (pinned: which core it may run on)\n");
+    printf("power:   %-16s %-7s %6s\n", "task", "pinned", "CPU");
+    for (UBaseType_t i = 0; i < task_count; i++) {
+        char pinned[sizeof("core -2147483648")];   // room for any int, to satisfy -Wformat-truncation
+        if (tasks[i].xCoreID == tskNO_AFFINITY) {
+            snprintf(pinned, sizeof(pinned), "either");
+        } else {
+            snprintf(pinned, sizeof(pinned), "core %d", (int)tasks[i].xCoreID);
+        }
+        printf("power:   %-16s %-7s %5.1f%%\n", tasks[i].pcTaskName, pinned,
+               100.0 * (double)tasks[i].ulRunTimeCounter / (double)microseconds_since_boot);
+    }
+}
+
+static void console_power_report(void)
+{
+    taskENTER_CRITICAL(&s_battery_run_lock);
+    const battery_run_t run = s_battery_run;
+    taskEXIT_CRITICAL(&s_battery_run_lock);
+
+    if (!run.recorded) {
+        printf("power: no run on battery since boot (unplug USB, wear it, plug back in)\n");
+    } else {
+        const double minutes = (run.last_us - run.start_us) / 60e6;
+        const int used_percent = (int)run.start_percent - (int)run.last_percent;
+        printf("power: %s on battery: %.0f min, %u%% -> %u%% (%u -> %u mV)\n",
+               run.ongoing ? "still" : "last run", minutes,
+               run.start_percent, run.last_percent, run.start_mv, run.last_mv);
+        if (minutes < MINUTES_TOO_SHORT_TO_JUDGE) {
+            printf("power: too short to judge the rate (under %d min)\n", MINUTES_TOO_SHORT_TO_JUDGE);
+        } else if (used_percent <= 0) {
+            printf("power: used under 1%%: too little to measure a rate yet\n");
+        } else {
+            const double percent_per_hour = used_percent / (minutes / 60.0);
+            printf("power: %.1f%% per hour, so about %.0f h from full to empty\n",
+                   percent_per_hour, 100.0 / percent_per_hour);
+        }
+    }
+
+    // ESP-IDF's own table: time in each power mode ("SLEEP" = light sleep)
+    // and each power lock, since boot. Needs CONFIG_PM_PROFILING.
+    printf("power: since boot, time per power mode and lock:\n");
+    esp_pm_dump_locks(stdout);
+    print_cpu_per_task();
+    light_sleep_print_interrupt_counts();
+    raise_print_power_report();
+    printf("power: end\n");
+}
+
 static const dev_console_callbacks_t CONSOLE_CALLBACKS = {
     .set_time     = console_set_time,
     .set_timezone = console_set_timezone,
+    .power_report = console_power_report,
 };
 
 // ---------------------------------------------------------------------------
@@ -248,5 +327,11 @@ void app_main(void)
     //    sets the screen's brightness, and owns the PWR button from here on.
     if (screen_start() != ESP_OK) {
         ESP_LOGE(TAG, "Screen sleep failed to start: the screen will stay on");
+    }
+
+    // 8. Light sleep, last: everything that keeps the chip awake when it must
+    //    (the screen's power locks, the wake pins) is in place now.
+    if (light_sleep_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Light sleep failed to start: the battery will drain fast");
     }
 }

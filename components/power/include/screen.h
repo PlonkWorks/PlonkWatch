@@ -11,6 +11,12 @@
 // BSP exposes; see docs/architecture.md section 6). LVGL keeps running, so
 // the watch face is up to date the moment you wake it.
 //
+// Power: while the screen is on, the chip runs at full speed and never light
+// sleeps (two power-management locks), so the UI feels as it always did.
+// While it's off, the chip sleeps between events (light_sleep.h), and with
+// Tap to wake on, the touch chip's INT pin is one of the things that wake it.
+// LVGL reads its time from esp_timer instead of being ticked every 5 ms.
+//
 // While the screen is off, an invisible "wake shield" covers it, so a tap
 // can't press a button you can't see: it only wakes the screen (or does
 // nothing, with Tap to wake off).
@@ -22,8 +28,8 @@
 #include "esp_err.h"
 
 // Start managing the screen: set the "on" brightness, start the timeout
-// check, and take over the PWR button. Call once at boot, after the app
-// manager has started.
+// check, handle PWR presses, and take over the touch INT pin's interrupt.
+// Call once at boot, after the app manager has started.
 esp_err_t screen_start(void);
 
 // Turn the screen on (it's then on for a full timeout). Thread-safe.

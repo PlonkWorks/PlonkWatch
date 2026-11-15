@@ -1,12 +1,13 @@
 // Developer console: tiny line-based commands over the USB-C serial port.
 //
-// For development only, until the phone link (epic #7) can set the clock.
-// Commands (one per line):
+// For development only. Commands (one per line):
 //   settime <unix_seconds>   set the clock to this UTC time
 //   settz <posix_tz>         set the timezone, e.g. settz PST8PDT,M3.2.0,M11.1.0
+//   power                    battery report: the latest run on battery, time
+//                            in light sleep, and what kept the chip awake
 //
-// The PC side is tools/set_watch_time.py. The console only parses commands;
-// what they DO is up to the callbacks it's given.
+// The PC side is tools/set_watch_time.py and tools/power_report.py. The
+// console only parses commands; what they DO is up to the callbacks it's given.
 #pragma once
 
 #include <time.h>
@@ -17,6 +18,8 @@ typedef struct {
     esp_err_t (*set_time)(time_t utc_seconds);
     // A `settz` arrived. Return ESP_OK if the timezone was accepted and saved.
     esp_err_t (*set_timezone)(const char *posix_tz);
+    // `power` arrived: print the report, each line starting with "power:".
+    void (*power_report)(void);
 } dev_console_callbacks_t;
 
 // Start listening for commands in a background task. `callbacks` must stay
