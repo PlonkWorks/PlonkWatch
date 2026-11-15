@@ -31,3 +31,16 @@ esp_err_t ble_nus_start(const char *device_name, const ble_nus_callbacks_t *call
 esp_err_t ble_nus_send(const char *text, size_t length);
 
 bool ble_nus_is_connected(void);
+
+// The connection's timing, as agreed with the phone. The radio wakes the chip
+// for every connection event, so this decides a lot of the battery use.
+typedef struct {
+    bool     connected;
+    float    interval_ms;             // time between connection events
+    uint16_t peripheral_latency;      // events the watch may skip when it has nothing to send
+    uint16_t supervision_timeout_ms;  // silence after which the link counts as lost
+    uint32_t updates;                 // timing changes since connecting (by the phone or us)
+} ble_nus_timing_t;
+
+// Copy the current timing out. Safe from any task.
+void ble_nus_get_timing(ble_nus_timing_t *timing);

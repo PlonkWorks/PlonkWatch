@@ -244,8 +244,10 @@ static void console_power_report(void)
     printf("power: since boot, time per power mode and lock:\n");
     esp_pm_dump_locks(stdout);
     print_cpu_per_task();
+    light_sleep_print_wake_counts();
     light_sleep_print_interrupt_counts();
     raise_print_power_report();
+    phone_link_print_power_report();
     printf("power: end\n");
 }
 

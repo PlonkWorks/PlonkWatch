@@ -56,7 +56,44 @@ static uint16_t s_tx_value_handle;    // filled in by NimBLE when the table is r
 static bool     s_tx_subscribed;      // the phone has turned on notifications
 static uint16_t s_mtu = DEFAULT_MTU;
 
+// The connection timing, for the `power` report. Written by the NimBLE host
+// task, read by the console task, so guarded by a spinlock.
+static ble_nus_timing_t s_timing;
+static portMUX_TYPE s_timing_lock = portMUX_INITIALIZER_UNLOCKED;
+
+// Units in the Bluetooth spec (and NimBLE's ble_gap_conn_desc).
+#define CONN_INTERVAL_UNIT_MS      1.25f   // conn_itvl
+#define SUPERVISION_TIMEOUT_UNIT_MS 10     // supervision_timeout
+
 static void start_advertising(void);
+
+// Read the timing the phone and we agreed on, keep it for the report, and
+// log it. `why` says what changed it ("on connect" or "updated").
+//
+// The watch never asks for timing itself: Gadgetbridge sets it after every
+// connect, through Android's "connection priority" (README, "Request low
+// power"). Measured with Aaron's phone (2026-11-14):
+//   Balanced (default)   48.75 ms, latency 5: listens every ~290 ms
+//   Low power            123.75 ms, latency 7: listens every ~990 ms
+static void record_timing(uint16_t connection, const char *why)
+{
+    struct ble_gap_conn_desc description;
+    if (ble_gap_conn_find(connection, &description) != 0) {
+        return;
+    }
+    taskENTER_CRITICAL(&s_timing_lock);
+    const bool new_connection = !s_timing.connected;
+    s_timing.connected = true;
+    s_timing.interval_ms = description.conn_itvl * CONN_INTERVAL_UNIT_MS;
+    s_timing.peripheral_latency = description.conn_latency;
+    s_timing.supervision_timeout_ms = description.supervision_timeout * SUPERVISION_TIMEOUT_UNIT_MS;
+    s_timing.updates = new_connection ? 0 : s_timing.updates + 1;
+    const ble_nus_timing_t timing = s_timing;
+    taskEXIT_CRITICAL(&s_timing_lock);
+
+    ESP_LOGI(TAG, "Connection timing %s: interval %.2f ms, peripheral latency %u, supervision timeout %u ms",
+             why, timing.interval_ms, timing.peripheral_latency, timing.supervision_timeout_ms);
+}
 
 // ---------------------------------------------------------------------------
 // GATT: the service table
@@ -119,6 +156,7 @@ static int on_gap_event(struct ble_gap_event *event, void *arg)
             s_mtu = DEFAULT_MTU;
             s_tx_subscribed = false;
             ESP_LOGI(TAG, "Phone connected (handle %u)", s_connection);
+            record_timing(s_connection, "on connect");
             if (s_callbacks->on_connect != NULL) {
                 s_callbacks->on_connect();
             }
@@ -132,6 +170,9 @@ static int on_gap_event(struct ble_gap_event *event, void *arg)
         ESP_LOGI(TAG, "Phone disconnected (reason 0x%03x)", event->disconnect.reason);
         s_connection = BLE_HS_CONN_HANDLE_NONE;
         s_tx_subscribed = false;
+        taskENTER_CRITICAL(&s_timing_lock);
+        s_timing.connected = false;
+        taskEXIT_CRITICAL(&s_timing_lock);
         if (s_callbacks->on_disconnect != NULL) {
             s_callbacks->on_disconnect();
         }
@@ -149,6 +190,16 @@ static int on_gap_event(struct ble_gap_event *event, void *arg)
             if (s_tx_subscribed && s_callbacks->on_ready != NULL) {
                 s_callbacks->on_ready();
             }
+        }
+        return 0;
+
+    case BLE_GAP_EVENT_CONN_UPDATE:
+        // The connection timing changed (Gadgetbridge asks Android for a
+        // "connection priority" after connecting, which does this).
+        if (event->conn_update.status == 0) {
+            record_timing(event->conn_update.conn_handle, "updated");
+        } else {
+            ESP_LOGW(TAG, "Connection timing update failed (status %d)", event->conn_update.status);
         }
         return 0;
 
@@ -281,6 +332,13 @@ esp_err_t ble_nus_start(const char *device_name, const ble_nus_callbacks_t *call
 bool ble_nus_is_connected(void)
 {
     return s_connection != BLE_HS_CONN_HANDLE_NONE;
+}
+
+void ble_nus_get_timing(ble_nus_timing_t *timing)
+{
+    taskENTER_CRITICAL(&s_timing_lock);
+    *timing = s_timing;
+    taskEXIT_CRITICAL(&s_timing_lock);
 }
 
 esp_err_t ble_nus_send(const char *text, size_t length)

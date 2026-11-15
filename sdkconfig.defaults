@@ -48,6 +48,9 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
 CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
+# Lets light_sleep.c count every wake-up by cause and sleep length, for the
+# same report. Also temporary.
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 # Wake-pin interrupt handlers call gpio_intr_disable(), so it must live in
 # IRAM (components/power/include/light_sleep.h).
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y

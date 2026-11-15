@@ -24,3 +24,7 @@ esp_err_t phone_link_start(void);
 
 // True while a phone is connected.
 bool phone_link_is_connected(void);
+
+// Print a "power:" line for the `power` console command: the Bluetooth
+// connection's timing (how often the radio wakes the chip).
+void phone_link_print_power_report(void);

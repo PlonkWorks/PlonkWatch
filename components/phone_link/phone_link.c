@@ -200,3 +200,19 @@ bool phone_link_is_connected(void)
 {
     return ble_nus_is_connected();
 }
+
+void phone_link_print_power_report(void)
+{
+    ble_nus_timing_t timing;
+    ble_nus_get_timing(&timing);
+    if (!timing.connected) {
+        printf("power: phone link: not connected\n");
+        return;
+    }
+    // With a latency of N, the watch may skip N events in a row when it has
+    // nothing to send, so it listens at least every (N + 1) intervals.
+    printf("power: phone link: interval %.2f ms, peripheral latency %u (listens at least every %.0f ms), "
+           "supervision timeout %u ms, %lu timing changes since connecting\n",
+           timing.interval_ms, timing.peripheral_latency, timing.interval_ms * (timing.peripheral_latency + 1),
+           timing.supervision_timeout_ms, (unsigned long)timing.updates);
+}

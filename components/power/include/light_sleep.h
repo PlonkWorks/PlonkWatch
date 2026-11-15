@@ -54,3 +54,8 @@ esp_err_t light_sleep_add_counted_isr(gpio_num_t pin, const char *name, gpio_isr
 // Print a "power:" line per counted pin: its interrupts since boot, and its
 // level right now.
 void light_sleep_print_interrupt_counts(void);
+
+// Print a "power:" table of light-sleep wake-ups since boot: what woke the
+// chip (a timer, a wake pin, Bluetooth), and how long it had slept each time.
+// On the S3 Bluetooth's wake-ups count as "timer" (see light_sleep.c).
+void light_sleep_print_wake_counts(void);
