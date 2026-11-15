@@ -1,7 +1,7 @@
 // screen: turns the display off when you're not using it (power epic #5).
 //
 //   on  ──(no touch for the Screen timeout setting)──▶ off   (goes home first)
-//   off ──(PWR press, or a tap if "Tap to wake" is on)──▶ on (showing the time)
+//   off ──(PWR press; a wrist raise or a tap, if those settings are on)──▶ on (showing the time)
 //
 // The PWR button, while the screen is on: on the watch face it turns the
 // screen off; anywhere else it takes you home. A notification does NOT wake

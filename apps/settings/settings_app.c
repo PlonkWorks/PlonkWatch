@@ -30,6 +30,11 @@ static const switch_setting_t CLOCK_24_HOUR = {
     .set = settings_set_clock_24_hour,
 };
 
+static const switch_setting_t RAISE_TO_WAKE = {
+    .get = settings_raise_to_wake,
+    .set = settings_set_raise_to_wake,
+};
+
 static const switch_setting_t TAP_TO_WAKE = {
     .get = settings_tap_to_wake,
     .set = settings_set_tap_to_wake,
@@ -178,6 +183,7 @@ static void settings_open(lv_obj_t *screen)
 
     add_switch_row(list, "24-hour clock", "Off: 1:05 PM    On: 13:05", &CLOCK_24_HOUR);
     add_choice_row(list, "Screen timeout", "Off after no touch. Tap to change", &SCREEN_TIMEOUT);
+    add_switch_row(list, "Raise to wake", "Lift your wrist to look", &RAISE_TO_WAKE);
     add_switch_row(list, "Tap to wake", "Touch the dark screen to turn it on", &TAP_TO_WAKE);
 }
 

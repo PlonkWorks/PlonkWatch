@@ -14,11 +14,13 @@ static const char *TAG = "settings";
 #define NVS_KEY_CLOCK_24H      "clock_24h"
 #define NVS_KEY_SCREEN_TIMEOUT "screen_off_s"
 #define NVS_KEY_TAP_TO_WAKE    "tap_wake"
+#define NVS_KEY_RAISE_TO_WAKE  "raise_wake"
 
 // The defaults, used until you change something.
 #define DEFAULT_CLOCK_24_HOUR     false   // 12-hour (Aaron, 2026-11-13)
 #define DEFAULT_SCREEN_TIMEOUT_S  15
-#define DEFAULT_TAP_TO_WAKE       true    // until raise-to-wake (#21) exists
+#define DEFAULT_TAP_TO_WAKE       true    // for glances at the desk, which raise-to-wake can't see
+#define DEFAULT_RAISE_TO_WAKE     true
 
 const uint8_t SETTINGS_SCREEN_TIMEOUT_CHOICES[SETTINGS_SCREEN_TIMEOUT_CHOICE_COUNT] = { 5, 10, 15, 30, 60 };
 
@@ -26,6 +28,7 @@ const uint8_t SETTINGS_SCREEN_TIMEOUT_CHOICES[SETTINGS_SCREEN_TIMEOUT_CHOICE_COU
 static bool    s_clock_24_hour    = DEFAULT_CLOCK_24_HOUR;
 static uint8_t s_screen_timeout_s = DEFAULT_SCREEN_TIMEOUT_S;
 static bool    s_tap_to_wake      = DEFAULT_TAP_TO_WAKE;
+static bool    s_raise_to_wake    = DEFAULT_RAISE_TO_WAKE;
 
 static bool is_timeout_choice(uint8_t seconds)
 {
@@ -71,13 +74,15 @@ esp_err_t settings_init(void)
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
         s_clock_24_hour = load_u8(nvs, NVS_KEY_CLOCK_24H, DEFAULT_CLOCK_24_HOUR) != 0;
         s_tap_to_wake   = load_u8(nvs, NVS_KEY_TAP_TO_WAKE, DEFAULT_TAP_TO_WAKE) != 0;
+        s_raise_to_wake = load_u8(nvs, NVS_KEY_RAISE_TO_WAKE, DEFAULT_RAISE_TO_WAKE) != 0;
         const uint8_t timeout = load_u8(nvs, NVS_KEY_SCREEN_TIMEOUT, DEFAULT_SCREEN_TIMEOUT_S);
         s_screen_timeout_s = is_timeout_choice(timeout) ? timeout : DEFAULT_SCREEN_TIMEOUT_S;
         nvs_close(nvs);
     }
     // (nvs_open fails on a fresh watch: nothing saved yet, so the defaults stand.)
-    ESP_LOGI(TAG, "Clock %s, screen off after %u s, tap to wake %s",
-             s_clock_24_hour ? "24-hour" : "12-hour", s_screen_timeout_s, s_tap_to_wake ? "on" : "off");
+    ESP_LOGI(TAG, "Clock %s, screen off after %u s, tap to wake %s, raise to wake %s",
+             s_clock_24_hour ? "24-hour" : "12-hour", s_screen_timeout_s,
+             s_tap_to_wake ? "on" : "off", s_raise_to_wake ? "on" : "off");
     return ESP_OK;
 }
 
@@ -124,4 +129,18 @@ esp_err_t settings_set_tap_to_wake(bool enabled)
     }
     s_tap_to_wake = enabled;
     return changed_save(NVS_KEY_TAP_TO_WAKE, enabled);
+}
+
+bool settings_raise_to_wake(void)
+{
+    return s_raise_to_wake;
+}
+
+esp_err_t settings_set_raise_to_wake(bool enabled)
+{
+    if (enabled == s_raise_to_wake) {
+        return ESP_OK;
+    }
+    s_raise_to_wake = enabled;
+    return changed_save(NVS_KEY_RAISE_TO_WAKE, enabled);
 }

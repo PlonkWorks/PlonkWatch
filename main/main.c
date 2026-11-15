@@ -3,13 +3,13 @@
 // Starts everything in order, then hands the screen to the app manager:
 //   1. settings storage (NVS), the event bus, and your saved preferences
 //   2. display + touch (Waveshare BSP), and an I2C scan for the log
-//   3. drivers and services: power chip, real-time clock + timekeeping, IMU,
-//      vibration motor + notifications, and the phone link (Gadgetbridge over
-//      Bluetooth LE)
-//   4. small bring-up services that POST events (battery, PWR button, motion)
+//   3. drivers and services: power chip, real-time clock + timekeeping,
+//      raise-to-wake (IMU), vibration motor + notifications, and the phone
+//      link (Gadgetbridge over Bluetooth LE)
+//   4. small bring-up services that POST events (battery, PWR button)
 //   5. the developer console (set time/timezone from the PC)
 //   6. the app manager, which shows the watch face
-//   7. screen sleep (components/power): timeout, PWR button, tap to wake
+//   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake
 //
 // The bring-up services in this file are temporary homes: they move into
 // components/power with the power epic (#5). See docs/architecture.md.
@@ -26,12 +26,12 @@
 
 #include "axp2101.h"
 #include "pcf85063.h"
-#include "qmi8658.h"
 #include "motor.h"
 #include "i2c_scan.h"
 #include "timekeeping.h"
 #include "notifications.h"
 #include "phone_link.h"
+#include "raise.h"
 #include "screen.h"
 #include "settings.h"
 #include "watch_events.h"
@@ -114,77 +114,7 @@ static void pwr_button_task(void *unused)
 }
 
 // ---------------------------------------------------------------------------
-// Motion: the IMU wake-on-motion cycle. Bring-up version of raise-to-wake
-// (task #21): for now it only logs the orientation after each movement.
-//   idle in wake-on-motion -> INT1 fires -> confirm it was motion ->
-//   stream briefly and read the orientation -> back to wake-on-motion.
-// ---------------------------------------------------------------------------
-#define IMU_INT1_GPIO            GPIO_NUM_21   // also a deep-sleep wake pin
-#define MOTION_THRESHOLD_MG      100           // above the motor's 10-53 mg shake; tune on the wrist
-#define FRESH_SAMPLE_TIMEOUT_MS  500
-#define FRESH_SAMPLE_POLL_MS     10
-
-static TaskHandle_t s_motion_task;
-
-static void IRAM_ATTR imu_int1_isr(void *unused)
-{
-    BaseType_t higher_priority_task_woken = pdFALSE;
-    vTaskNotifyGiveFromISR(s_motion_task, &higher_priority_task_woken);
-    portYIELD_FROM_ISR(higher_priority_task_woken);
-}
-
-// Switch the IMU to streaming and wait for a FRESH sample: one whose sample
-// number differs from what was in the registers before. Returns how long that
-// took in ms, or -1 on timeout.
-static int stream_one_fresh_sample(qmi8658_accel_t *accel)
-{
-    qmi8658_accel_t before = {0};
-    qmi8658_read_accel(&before);
-
-    const int64_t started_us = esp_timer_get_time();
-    if (qmi8658_start_streaming() != ESP_OK) {
-        return -1;
-    }
-    while (esp_timer_get_time() - started_us < FRESH_SAMPLE_TIMEOUT_MS * 1000LL) {
-        if (qmi8658_read_accel(accel) == ESP_OK && accel->sample_number != before.sample_number) {
-            return (int)((esp_timer_get_time() - started_us) / 1000);
-        }
-        vTaskDelay(pdMS_TO_TICKS(FRESH_SAMPLE_POLL_MS));
-    }
-    return -1;
-}
-
-static void motion_task(void *unused)
-{
-    unsigned motion_count = 0;
-
-    while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // sleep until INT1 rises
-
-        // INT1 can also pulse for other reasons, so check STATUS1 rather than
-        // trusting the pin. Reading it also resets INT1 for the next motion.
-        bool motion = false;
-        uint8_t status1 = 0;
-        qmi8658_check_motion(&motion, &status1);
-        if (!motion) {
-            continue;
-        }
-        motion_count++;
-
-        // Wake-on-motion publishes no samples, so stream to see the orientation.
-        qmi8658_accel_t accel = {0};
-        if (stream_one_fresh_sample(&accel) >= 0) {
-            ESP_LOGI(TAG, "Motion #%u: X %d Y %d Z %d mg", motion_count, accel.x_mg, accel.y_mg, accel.z_mg);
-        }
-
-        if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {
-            ESP_LOGE(TAG, "Could not re-arm wake-on-motion");
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Interrupt pins (shared setup for the PWR button and IMU INT1)
+// Interrupt pins: the PWR button here; the IMU's INT1 in components/power/raise.c
 // ---------------------------------------------------------------------------
 static esp_err_t watch_rising_edge(gpio_num_t pin, gpio_pull_mode_t pull, gpio_isr_t isr)
 {
@@ -213,23 +143,9 @@ static void start_interrupt_services(void)
     xTaskCreate(pwr_button_task, "pwr_button", 3072, NULL, 6, &s_pwr_button_task);
     ESP_ERROR_CHECK(watch_rising_edge(PWR_BUTTON_GPIO, GPIO_FLOATING, pwr_button_isr));
 
-    // IMU: prove the accelerometer samples, then arm wake-on-motion LAST, so no
-    // interrupt can arrive before we're listening.
-    if (qmi8658_init(bsp_i2c_get_handle()) != ESP_OK) {
-        ESP_LOGE(TAG, "QMI8658 init failed: no motion sensing");
-        return;
-    }
-    qmi8658_accel_t accel = {0};
-    if (stream_one_fresh_sample(&accel) >= 0) {
-        ESP_LOGI(TAG, "IMU OK: X %d Y %d Z %d mg", accel.x_mg, accel.y_mg, accel.z_mg);
-    } else {
-        ESP_LOGE(TAG, "IMU: no sample within %d ms", FRESH_SAMPLE_TIMEOUT_MS);
-    }
-    xTaskCreate(motion_task, "motion", 4096, NULL, 5, &s_motion_task);
-    // INT1 idles low and goes high on motion; pull down so it never floats.
-    ESP_ERROR_CHECK(watch_rising_edge(IMU_INT1_GPIO, GPIO_PULLDOWN_ONLY, imu_int1_isr));
-    if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {
-        ESP_LOGE(TAG, "Wake-on-motion setup failed");
+    // IMU: raise-to-wake (components/power/raise.c).
+    if (raise_start(bsp_i2c_get_handle()) != ESP_OK) {
+        ESP_LOGE(TAG, "Raise-to-wake failed to start: wake the screen with PWR or a tap");
     }
 }
 

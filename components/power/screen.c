@@ -1,5 +1,6 @@
 #include "screen.h"
 
+#include "esp_check.h"
 #include "esp_log.h"
 #include "bsp/esp-bsp.h"
 
@@ -19,22 +20,37 @@ static const char *TAG = "screen";
 // screen goes off within a quarter-second of the setting.
 #define TIMEOUT_CHECK_PERIOD_MS 250
 
+// What woke the screen (for the log, and because a tap needs its shield
+// kept until the finger lifts).
+typedef enum {
+    WAKE_BY_PWR,
+    WAKE_BY_TAP,
+    WAKE_BY_RAISE,
+} wake_reason_t;
+
+static const char *const WAKE_REASON_NAMES[] = {
+    [WAKE_BY_PWR]   = "PWR",
+    [WAKE_BY_TAP]   = "tap",
+    [WAKE_BY_RAISE] = "raise",
+};
+
 // All of these are only touched with the display lock held.
 static bool s_on = true;
 static lv_obj_t *s_wake_shield;      // covers the dark screen; NULL while on
 static esp_event_handler_instance_t s_pwr_button_subscription;
+static esp_event_handler_instance_t s_wrist_raised_subscription;
 
 // ---------------------------------------------------------------------------
 // The wake shield (lock held: these run in the LVGL task)
 // ---------------------------------------------------------------------------
 
-static void wake(bool woken_by_tap);
+static void wake(wake_reason_t reason);
 
 // A finger landed on the dark screen.
 static void on_shield_pressed(lv_event_t *event)
 {
     if (settings_tap_to_wake()) {
-        wake(true);
+        wake(WAKE_BY_TAP);
     }
 }
 
@@ -64,7 +80,7 @@ static void add_wake_shield(void)
 // On / off
 // ---------------------------------------------------------------------------
 
-static void wake(bool woken_by_tap)
+static void wake(wake_reason_t reason)
 {
     if (!watch_ui_lock()) {
         return;
@@ -73,13 +89,13 @@ static void wake(bool woken_by_tap)
         s_on = true;
         lv_display_trigger_activity(NULL);   // a full timeout from now
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
-        // Woken by PWR: drop the shield now. Woken by a tap: the finger is
-        // still on the shield, so on_shield_released() drops it.
-        if (!woken_by_tap && s_wake_shield != NULL) {
+        // Woken by a tap: the finger is still on the shield, so
+        // on_shield_released() drops it. Otherwise drop it now.
+        if (reason != WAKE_BY_TAP && s_wake_shield != NULL) {
             lv_obj_delete(s_wake_shield);
             s_wake_shield = NULL;
         }
-        ESP_LOGI(TAG, "On (%s)", woken_by_tap ? "tap" : "PWR");
+        ESP_LOGI(TAG, "On (%s)", WAKE_REASON_NAMES[reason]);
         watch_events_post(WATCH_EVENT_SCREEN_ON, NULL, 0);
     }
     watch_ui_unlock();
@@ -87,7 +103,7 @@ static void wake(bool woken_by_tap)
 
 void screen_wake(void)
 {
-    wake(false);
+    wake(WAKE_BY_PWR);
 }
 
 void screen_sleep(void)
@@ -125,6 +141,14 @@ static void on_timeout_check(lv_timer_t *timer)
     }
 }
 
+// Runs in the event loop task: raise.c saw you lift your wrist to look.
+static void on_wrist_raised(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (settings_raise_to_wake()) {
+        wake(WAKE_BY_RAISE);
+    }
+}
+
 // Runs in the event loop task on a short PWR press.
 static void on_pwr_button(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -152,5 +176,7 @@ esp_err_t screen_start(void)
     lv_timer_create(on_timeout_check, TIMEOUT_CHECK_PERIOD_MS, NULL);
     watch_ui_unlock();
 
+    ESP_RETURN_ON_ERROR(watch_events_subscribe(WATCH_EVENT_WRIST_RAISED, on_wrist_raised, NULL,
+                                               &s_wrist_raised_subscription), TAG, "raise events");
     return watch_events_subscribe(WATCH_EVENT_PWR_BUTTON_PRESSED, on_pwr_button, NULL, &s_pwr_button_subscription);
 }
