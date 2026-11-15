@@ -13,6 +13,8 @@ sdkconfig.old
 .cache/
 .clangd
 compile_commands.json
+# Python's compiled-bytecode cache (from running tools/*.py)
+__pycache__/
 
 # --- CAD backups (for the future enclosure) ---
 *.FCBak

@@ -25,6 +25,37 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # --- Console: logs over the USB-C port (the S3's built-in USB Serial/JTAG) ---
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# While a PC is connected (it sends USB frames), stay out of light sleep so
+# logs, the dev console and flashing keep working. On battery, or on a wall
+# charger (no frames), the chip sleeps.
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+
+# --- Power management (epic #5): sleep whenever there's nothing to do ---
+# Automatic light sleep plus CPU speed scaling (40-240 MHz), set up by
+# components/power/light_sleep.c. screen.c keeps the chip at full speed and
+# awake while the screen is on, so the UI feels exactly as before.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+# Record how long the chip spends in each power mode, for the `power` console
+# command (tools/power_report.py). Costs a little time on every power lock;
+# switch it off once the battery work is done.
+CONFIG_PM_PROFILING=y
+# Count how much CPU each task uses, for the same `power` report: it shows
+# WHICH task keeps a core busy (and the chip awake). 64-bit counters of the
+# 1 MHz esp_timer clock, so they can't wrap during a long test. Also
+# temporary: switch off together with PM_PROFILING.
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
+CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
+# Wake-pin interrupt handlers call gpio_intr_disable(), so it must live in
+# IRAM (components/power/include/light_sleep.h).
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+# Note: in light sleep ESP-IDF disconnects ("isolates") every pin except the
+# wake pins. That's forced on for the S3 (ESP_SLEEP_GPIO_RESET_WORKAROUND: a
+# static pulse on a floating input can reset the chip as it wakes). Outputs
+# that must keep driving during sleep are exempted in
+# components/power/light_sleep.c (the display's reset and chip-select pins).
 
 # --- LVGL 9 (from Waveshare's example) ---
 CONFIG_LV_OS_FREERTOS=y
@@ -57,3 +88,13 @@ CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
 # NimBLE logs a lot at INFO; our own ble_nus logs say what matters.
 CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+# Let Bluetooth sleep between connection events ("modem sleep"). The board has
+# no 32.768 kHz crystal for the ESP32, so Bluetooth keeps time during sleep on
+# the main 40 MHz crystal, which therefore stays powered in light sleep.
+# Without that last option Bluetooth quietly blocks light sleep altogether
+# (ESP-IDF bt.c: the "btLS" power lock). The other choice, the internal 136 kHz
+# RC oscillator, is too inaccurate to hold a BLE connection (ESP-IDF's own warning).
+CONFIG_BT_CTRL_MODEM_SLEEP=y
+CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
+CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
+CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y

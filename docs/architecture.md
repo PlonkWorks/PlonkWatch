@@ -238,25 +238,76 @@ with color values in it.
   - **Known limits:** a lazy tilt with the arm already on the desk doesn't wake it (it looks
     like typing; tap to wake covers it). It's tuned for the left wrist only.
   - The 100 mg threshold sits above the motor's own 10–53 mg shake, so a buzz can't start it.
-- **Normal idle = light sleep with BLE connected.** Every wake source works in light sleep,
-  including touch (GPIO38) and the RTC alarm (GPIO39).
+- **Normal idle = automatic light sleep with BLE connected** (`components/power/light_sleep.c`,
+  2026-11-13). ESP-IDF power management puts the chip into light sleep whenever every task is
+  waiting, and scales the CPU between 40 and 240 MHz:
+
+  | State | CPU | Light sleep | Who decides |
+  |---|---|---|---|
+  | Screen on | 240 MHz | never | `screen.c` holds two power locks, so the UI feels as before |
+  | Screen off | 40 MHz when awake | between events | ESP-IDF |
+  | USB to a PC | as above | never | `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION`: logs and flashing keep working |
+
+  - **What wakes it while the screen is off:** Bluetooth connection events, the battery poll
+    (5 s), the watch face's 1 s tick, and three **level-triggered** wake pins: PWR (GPIO10,
+    `pwr_button.c`), IMU INT1 (GPIO21, `raise.c`) and touch INT (GPIO38, `screen.c`, only
+    with Tap to wake on). Light sleep can only wake on a level, never an edge, so each pin's
+    interrupt masks itself and its task unmasks it after handling (`light_sleep.h`).
+  - **LVGL reads its clock from esp_timer** instead of being ticked by esp_lvgl_port's 5 ms
+    timer, which would wake the chip 200 times a second. LVGL then only wakes for its own
+    timers, and its clock never stops, so the face is current on wake. Only the home app is
+    open while the screen is off (sleep goes home first), so its timers are the ones that
+    cost battery: keep them slow.
+  - **Bluetooth sleep clock = the main 40 MHz crystal**, kept powered in light sleep: there's
+    no 32.768 kHz crystal, and ESP-IDF warns the 136 kHz RC is too inaccurate for a connection.
+  - **Pins in light sleep:** ESP-IDF disconnects every pin except the wake pins (forced on for
+    the S3: a static pulse on a floating input can reset the chip). The display's reset
+    (GPIO8), the touch reset (GPIO9) and the display's chip-select (GPIO12) are exempted, so
+    they keep driving.
+  - **IMU INT1 must not stay high:** reading STATUS1 doesn't always reset it on our chip
+    (hardware.md, "Motion sensor"), and a high wake pin means no sleep. So after each event
+    `raise.c` checks the pin, and re-arms wake-on-motion if it's still high.
+  - **Measuring it:** `python tools/power_report.py` (the `power` console command) prints:
+    - the latest run on battery (time, % and mV at each end, % per hour);
+    - ESP-IDF's table of time per power mode and per power lock since boot
+      (`CONFIG_PM_PROFILING`);
+    - CPU per task since boot (FreeRTOS run-time stats), to see which task keeps a core busy;
+    - interrupts per wake pin since boot. Interrupt time doesn't show up in the task table
+      (it's billed to whatever task was interrupted), so an interrupt storm is only visible here;
+    - how often IMU INT1 needed re-arming, and whether it ever stayed high anyway.
+
+    The profiling and run-time stats cost a little themselves. They're **temporary**, for the
+    battery work in epic #5: switch them off in `sdkconfig.defaults` when it's done.
+  - **Results** (worn on battery about 1 h each, 2026-11-14; % from the fuel gauge, which
+    reads a little high right after charging):
+
+    | Build | % per hour | Full to empty | Time in light sleep |
+    |---|---|---|---|
+    | Before light sleep (2026-11-13) | ≈ 46 | ≈ 2 h | 0 |
+    | Light sleep, INT1 sometimes stuck high | 17.5 | ≈ 6 h | 79 % |
+    | Light sleep, INT1 re-armed when stuck | **14.9** | **≈ 7 h** | 79 % |
+
+    What's left: the chip is still awake 21 % of the time and wakes about 29 times a second.
+    Bluetooth is the likely main cause (connection events), then raise-to-wake's 10 ms IMU
+    polling during a check. Those are the next steps.
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
   deep sleep only **PWR (GPIO10)** and the **IMU (GPIO21)** can wake the watch, because the S3's
   deep-sleep wake pins are GPIO0–21 (verified; see hardware.md section 5).
 - **Biggest unknown:** how much current the watch draws idle while BLE stays connected. The
-  schematic confirms **no 32.768 kHz crystal on the ESP32**, so BLE light sleep has to run
-  from the internal RC oscillator or keep the 40 MHz crystal on. It's measured in Phase 1
-  (epic #5) before the battery target is fixed.
+  schematic confirms **no 32.768 kHz crystal on the ESP32**, so BLE light sleep keeps the
+  40 MHz crystal on (above). It's measured in Phase 1 (epic #5) before the battery target is
+  fixed.
 - **First real-wear result** (2026-11-13, Aaron): **100 % → 20 % in about 1 h 45 min**. With
   the recommended 400 mAh cell that's roughly 180 mA average, close to Waveshare's own
   "screen off: 3–4 h". It's expected at this stage: power management isn't on yet
   (`CONFIG_PM_ENABLE` is unset, the CPU runs at 240 MHz all the time, there's no light sleep),
-  and "screen off" only sets brightness to 0. That's where the battery work starts.
+  and "screen off" only sets brightness to 0. That's where the battery work starts: light
+  sleep is step 1; next come the Bluetooth connection interval and the panel itself.
 - **Rail switching** (from the schematic's rail map, hardware.md section 5): ALDO1 = audio,
   ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. These are the knobs
   for deeper power saving. Each one is a deliberate, tested decision, never a default.
 - **Power-chip events must be polled:** the AXP2101's IRQ pin isn't wired to the ESP32.
-  Short PWR presses are visible directly on GPIO10.
+  Short PWR presses are visible directly on GPIO10 (`components/power/pwr_button.c`).
 
 ---
 
