@@ -55,12 +55,15 @@ python tools/power_report.py
 
 It prints how long it ran, the battery % and voltage at each end, the rate (% per hour, and
 hours from full to empty), and how much of the time the chip spent in light sleep. For hunting
-down a battery drain it also shows CPU use per task and interrupts per wake pin (see
-`docs/architecture.md` section 6). While it's plugged into a PC the watch never sleeps (so
-logs and flashing work), so measure on battery.
+down a battery drain it also shows CPU use per task, what woke the chip and how often, interrupts
+per wake pin, and the Bluetooth connection's timing (see `docs/architecture.md` section 6).
+While it's plugged into a PC the watch never sleeps (so logs and flashing work), so measure on
+battery. Plug it straight into the PC afterwards: a stop at a charger first starts a new
+"run".
 
-Latest result (2026-11-14): **about 15% per hour, roughly 7 hours from full to empty**, up from
-about 2 hours before light sleep.
+Latest result (2026-11-14, 3.5 h out and about, with Gadgetbridge's "Request low power" on):
+**about 14% per hour, roughly 7 hours from full to empty**, up from about 2 hours before light
+sleep.
 
 ## Connecting your phone (Android)
 
@@ -73,6 +76,10 @@ The watch talks to **Gadgetbridge**, an open-source companion app with no cloud.
 3. In Gadgetbridge, give it notification access when it asks.
 4. Tap **+** to scan. The watch shows up as **"Espruino PlonkWatch"**. Tap it and pair; there's
    no PIN.
+5. **Save battery:** in the watch's settings in Gadgetbridge, turn on **"Request low power"**
+   (connection priority). The watch's radio then wakes about once a second instead of about
+   three times a second. Notifications still arrive promptly and the link stays up (tested
+   2026-11-14 for an afternoon out). It takes effect the next time the phone connects.
 
 Once it's connected:
 - the watch face shows a Bluetooth symbol;

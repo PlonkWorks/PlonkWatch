@@ -76,6 +76,91 @@ void light_sleep_print_interrupt_counts(void)
 }
 
 // ---------------------------------------------------------------------------
+// Wake-ups: why the chip woke, and how long it had slept
+// ---------------------------------------------------------------------------
+// Every wake-up costs power, so knowing WHO wakes the chip, and how often,
+// tells us where to save. "timer" means a task's timeout or an esp_timer was
+// due (ESP-IDF sleeps exactly until the next one), so its sleep lengths hint
+// at which: e.g. 1 s = the watch face's tick, 5-20 ms = raise.c's 10 ms IMU
+// polling.
+//
+// On the S3, Bluetooth's own wake-ups ALSO show up as "timer": over 540,000
+// wake-ups with the phone connected, the Bluetooth row stayed at 0
+// (2026-11-14). The row is kept in case another chip or IDF version reports it.
+typedef enum {
+    WAKE_TIMER,
+    WAKE_PIN,
+    WAKE_BLUETOOTH,
+    WAKE_OTHER,
+    WAKE_CAUSE_COUNT,
+} wake_cause_t;
+
+static const char *const WAKE_CAUSE_NAMES[WAKE_CAUSE_COUNT] = {"timer", "wake pin", "Bluetooth", "other"};
+
+// Sleep-length columns: under 5 ms, under 20 ms, ... and the last one is
+// "1 s or more".
+static const uint32_t SLEEP_LENGTH_LIMITS_MS[] = {5, 20, 50, 100, 300, 1000};
+#define SLEEP_LENGTH_COLUMNS (sizeof(SLEEP_LENGTH_LIMITS_MS) / sizeof(SLEEP_LENGTH_LIMITS_MS[0]) + 1)
+
+// Written only by count_wake_up (one sleep at a time: ESP-IDF runs it under
+// its own lock), read by the console task. A count read mid-update is off by
+// one at most, which is fine for a report.
+static volatile uint32_t s_wake_ups[WAKE_CAUSE_COUNT][SLEEP_LENGTH_COLUMNS];
+
+static wake_cause_t wake_cause(void)
+{
+    const uint32_t causes = esp_sleep_get_wakeup_causes();
+    if (causes & BIT(ESP_SLEEP_WAKEUP_GPIO)) {
+        return WAKE_PIN;   // checked first: a pin is the more interesting answer
+    }
+    if (causes & BIT(ESP_SLEEP_WAKEUP_BT)) {
+        return WAKE_BLUETOOTH;
+    }
+    if (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) {
+        return WAKE_TIMER;
+    }
+    return WAKE_OTHER;
+}
+
+// ESP-IDF calls this after every automatic light sleep, from the IDLE task
+// with interrupts off: keep it short, never block.
+static esp_err_t IRAM_ATTR count_wake_up(int64_t slept_us, void *unused)
+{
+    if (slept_us <= 0) {
+        return ESP_OK;   // it didn't sleep this time
+    }
+    size_t column = 0;
+    while (column < SLEEP_LENGTH_COLUMNS - 1 && slept_us >= SLEEP_LENGTH_LIMITS_MS[column] * 1000LL) {
+        column++;
+    }
+    s_wake_ups[wake_cause()][column]++;
+    return ESP_OK;
+}
+
+void light_sleep_print_wake_counts(void)
+{
+    printf("power: light-sleep wake-ups since boot, by cause and by how long it had slept:\n");
+    printf("power:   %-10s", "cause");
+    for (size_t column = 0; column < SLEEP_LENGTH_COLUMNS - 1; column++) {
+        char heading[16];
+        snprintf(heading, sizeof(heading), "<%lums", (unsigned long)SLEEP_LENGTH_LIMITS_MS[column]);
+        printf(" %8s", heading);
+    }
+    printf(" %8s %9s\n", ">=1000ms", "total");
+
+    for (size_t cause = 0; cause < WAKE_CAUSE_COUNT; cause++) {
+        uint32_t total = 0;
+        printf("power:   %-10s", WAKE_CAUSE_NAMES[cause]);
+        for (size_t column = 0; column < SLEEP_LENGTH_COLUMNS; column++) {
+            const uint32_t count = s_wake_ups[cause][column];
+            total += count;
+            printf(" %8lu", (unsigned long)count);
+        }
+        printf(" %9lu\n", (unsigned long)total);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Wake pins and light sleep
 // ---------------------------------------------------------------------------
 
@@ -105,6 +190,12 @@ esp_err_t light_sleep_start(void)
     // Let the pins set up with light_sleep_wake_pin() (and screen.c's touch
     // pin) wake the chip.
     ESP_RETURN_ON_ERROR(esp_sleep_enable_gpio_wakeup(), TAG, "GPIO wake-up");
+
+    // Count every wake-up, for the `power` report.
+    esp_pm_sleep_cbs_register_config_t callbacks = {
+        .exit_cb = count_wake_up,
+    };
+    ESP_RETURN_ON_ERROR(esp_pm_light_sleep_register_cbs(&callbacks), TAG, "wake-up counter");
 
     const esp_pm_config_t config = {
         .max_freq_mhz       = CPU_MAX_MHZ,

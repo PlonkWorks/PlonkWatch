@@ -272,24 +272,55 @@ with color values in it.
     - ESP-IDF's table of time per power mode and per power lock since boot
       (`CONFIG_PM_PROFILING`);
     - CPU per task since boot (FreeRTOS run-time stats), to see which task keeps a core busy;
+    - **light-sleep wake-ups** since boot, by cause and by how long the chip had slept first
+      (`CONFIG_PM_LIGHT_SLEEP_CALLBACKS`). The sleep length says who it was: 5–20 ms =
+      raise-to-wake's 10 ms polling, ~1 s = the watch face's tick or Bluetooth. ⚠ On the S3,
+      **Bluetooth's wake-ups are counted as "timer"**: its own row stayed at 0 over 540,000
+      wake-ups with the phone connected;
     - interrupts per wake pin since boot. Interrupt time doesn't show up in the task table
       (it's billed to whatever task was interrupted), so an interrupt storm is only visible here;
-    - how often IMU INT1 needed re-arming, and whether it ever stayed high anyway.
+    - how often IMU INT1 needed re-arming, and whether it ever stayed high anyway;
+    - the Bluetooth connection's timing (below).
 
-    The profiling and run-time stats cost a little themselves. They're **temporary**, for the
-    battery work in epic #5: switch them off in `sdkconfig.defaults` when it's done.
-  - **Results** (worn on battery about 1 h each, 2026-11-14; % from the fuel gauge, which
-    reads a little high right after charging):
+    The profiling, run-time stats and sleep callbacks cost a little themselves. They're
+    **temporary**, for the battery work in epic #5: switch them off in `sdkconfig.defaults`
+    when it's done.
+  - **Bluetooth connection timing.** The radio wakes the chip for every connection event it
+    doesn't skip. The phone decides the timing: the watch never asks. Gadgetbridge requests
+    Android's "balanced" priority after every connect, or "low power" if the watch's **"Request
+    low power"** setting is on (`AbstractBTLESingleDeviceSupport.java`). Measured with Aaron's
+    phone (`ble_nus.c` logs each change):
 
-    | Build | % per hour | Full to empty | Time in light sleep |
+    | Gadgetbridge setting | Interval | Events it may skip (latency) | So it listens at least every |
     |---|---|---|---|
-    | Before light sleep (2026-11-13) | ≈ 46 | ≈ 2 h | 0 |
-    | Light sleep, INT1 sometimes stuck high | 17.5 | ≈ 6 h | 79 % |
-    | Light sleep, INT1 re-armed when stuck | **14.9** | **≈ 7 h** | 79 % |
+    | Balanced (default) | 48.75 ms | 5 | ≈ 290 ms |
+    | **Request low power** | **123.75 ms** | **7** | **≈ 990 ms** |
 
-    What's left: the chip is still awake 21 % of the time and wakes about 29 times a second.
-    Bluetooth is the likely main cause (connection events), then raise-to-wake's 10 ms IMU
-    polling during a check. Those are the next steps.
+    Each connect starts at 18.75 ms, goes to 48.75 ms, then to the final value. Low power was
+    worn for an afternoon out (2026-11-14) with no late notifications and no reconnects, so
+    it's a setup step in the README. With it on, Gadgetbridge also waits 45 s instead of 5 s
+    before giving up on a connect attempt (`BtLEQueue.java`, `connectImp`). We chose not to have the watch ask for its own
+    timing: Gadgetbridge asks again on every connect and would undo it.
+  - **Results** (worn on battery, 2026-11-14; % from the fuel gauge, which reads a little high
+    right after charging):
+
+    | Build | Worn for | % per hour | Full to empty | Time in light sleep |
+    |---|---|---|---|---|
+    | Before light sleep (2026-11-13) | 1 h 45 min | ≈ 46 | ≈ 2 h | 0 |
+    | Light sleep, INT1 sometimes stuck high | 1 h | 17.5 | ≈ 6 h | 79 % |
+    | Light sleep, INT1 re-armed when stuck | 1 h | 14.9 | ≈ 7 h | 79 % |
+    | + Gadgetbridge "Request low power" | 3 h 28 min | **13.8** | **≈ 7 h** | 65 %* |
+
+    \* That last run isn't a clean comparison: the screen was on about 3.5 min an hour (vs
+    about 1) and the wrist moved about 870 times an hour (vs 510), both of which cost
+    battery. Its light-sleep figure is since boot, which includes time on USB, where the
+    chip never sleeps.
+
+    **What's left:** in that run **97 % of all wake-ups (522,000 of 541,000) came after a
+    5–20 ms sleep: raise-to-wake's polling.** After every movement `raise.c` reads the IMU
+    every 10 ms for up to 2.5 s, but the IMU only makes a sample every ~48 ms, so most reads
+    find nothing new. Everything else (Bluetooth, the 1 s tick, the battery poll, the wake
+    pins) adds up to only about 1.3 wake-ups a second. Raise polling is the next step.
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
   deep sleep only **PWR (GPIO10)** and the **IMU (GPIO21)** can wake the watch, because the S3's
   deep-sleep wake pins are GPIO0–21 (verified; see hardware.md section 5).
