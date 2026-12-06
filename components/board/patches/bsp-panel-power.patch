@@ -1,0 +1,51 @@
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
+@@ -467,6 +467,25 @@
+     return ret;
+ }
+ 
++esp_err_t bsp_display_panel_on(bool on)
++{
++    if (panel_handle == NULL) {
++        return ESP_ERR_INVALID_STATE;
++    }
++    return esp_lcd_panel_disp_on_off(panel_handle, on);
++}
++
++esp_err_t bsp_display_reinit_panel(void)
++{
++    if (panel_handle == NULL) {
++        return ESP_ERR_INVALID_STATE;
++    }
++    esp_lcd_panel_reset(panel_handle);
++    esp_lcd_panel_init(panel_handle);
++    esp_lcd_panel_set_gap(panel_handle, 0x16, 0);
++    return esp_lcd_panel_disp_on_off(panel_handle, true);
++}
++
+ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t *ret_touch)
+ {
+     /* Initilize I2C */
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
+@@ -105,6 +105,20 @@
+  *      - ESP_ERR_INVALID_ARG   Parameter error
+  */
+ esp_err_t bsp_display_backlight_off(void);
++
++/**
++ * Send the panel to sleep (false) or wake it (true). The panel handle stays
++ * inside this component, so PlonkWatch cannot call esp_lcd_panel_disp_on_off
++ * itself. Sleep-in is the fallback if cutting ALDO2 kills the picture.
++ */
++esp_err_t bsp_display_panel_on(bool on);
++
++/**
++ * Reset and re-run the panel init after ALDO2 has been off. The gap stays
++ * 22 columns, same as bsp_display_new().
++ */
++esp_err_t bsp_display_reinit_panel(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
