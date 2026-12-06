@@ -205,9 +205,11 @@ with color values in it.
     **"On"** turns that rail back on, re-inits the panel through the BSP, and sets brightness.
     LVGL keeps running either way. The watch face's 1 Hz timer pauses on `SCREEN_OFF` and
     paints once on `SCREEN_ON`, so a dark face does not wake the chip every second.
-    **ALDO2 off has not been checked on the glass.** If that bench fails, `s_panel_rail_off`
-    in `screen.c` flips to a panel sleep command and the rail stays on (`docs/hardware.md`
-    section 4). Brightness 0 alone was verified totally dark on the CO5300 (2026-11-13).
+    **Glass check (Aaron, 2026-12-06, firmware `3448991`):** the face came back bright and
+    the right way up, and a raise after the screen went dark still wakes it. `s_panel_rail_off`
+    stays true. The sleep-in fallback in `screen.c` was not needed (`docs/hardware.md`
+    section 4). How much current that rail saves is not measured yet. Brightness 0 alone was
+    verified totally dark on the CO5300 (2026-11-13).
   - **Wake shield:** while off, an invisible object on LVGL's top layer covers the screen, so
     the waking tap (or a sleeve brush) can't press anything underneath. Verified: a wake tap
     has no other effect.
@@ -352,9 +354,9 @@ with color values in it.
   and "screen off" only sets brightness to 0. That's where the battery work starts: light
   sleep is step 1; next come the Bluetooth connection interval and the panel itself.
 - **Rail switching** (from the schematic's rail map, hardware.md section 5): ALDO1 = audio,
-  ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. Screen off now cuts
-  ALDO2. That glass check has not been run (hardware.md section 4). The other rails stay as
-  the chip left them.
+  ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. Screen off cuts
+  ALDO2, and the panel came back cleanly on the glass (hardware.md section 4). The current
+  that saves is not measured. The other rails stay as the chip left them.
 - **Power-chip events must be polled:** the AXP2101's IRQ pin isn't wired to the ESP32.
   Short PWR presses are visible directly on GPIO10 (`components/power/pwr_button.c`).
 
