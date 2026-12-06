@@ -159,7 +159,8 @@ Notes:
   A component update that rejects the patch fails the build until the patch is refreshed.
   **The glass check has not been run.** If a bench shows the picture or tap-to-wake dies,
   set `s_panel_rail_off` in `components/power/screen.c` to false: the rail stays on and
-  screen off sends the panel to sleep instead (`bsp_display_panel_on`). Write the result here.
+  screen off sends sleep-in (command 0x10, not display-off 0x28) via `bsp_display_panel_on`.
+  Waking sends sleep-out (0x11), waits 120 ms, then display-on. Write the result here.
 - Interface straps *(schematic)*: IM1 high, IM0 low = QSPI mode. The touch controller (FT3168)
   sits inside the display module on the same connector (TP_SCL/SDA/INT/RESET).
 

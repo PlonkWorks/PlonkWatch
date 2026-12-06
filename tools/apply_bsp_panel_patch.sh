@@ -12,13 +12,20 @@ hfile="$comp/include/bsp/display.h"
 patch="$root/components/board/patches/bsp-panel-power.patch"
 
 if [[ ! -f "$cfile" || ! -f "$hfile" ]]; then
-  echo "BSP panel patch: component not downloaded yet, skipping"
+  echo "BSP panel patch: Waveshare component is not on disk after configure" >&2
+  exit 1
+fi
+
+# The marker is the sleep-in command, not merely the function name. An older
+# patch added the functions but sent display-off (0x28) instead of 0x10.
+if grep -q 'panel sleep-in 0x10' "$cfile" && grep -q 'bsp_display_reinit_panel' "$hfile"; then
+  echo "BSP panel patch: already applied"
   exit 0
 fi
 
-if grep -q 'bsp_display_reinit_panel' "$cfile" && grep -q 'bsp_display_reinit_panel' "$hfile"; then
-  echo "BSP panel patch: already applied"
-  exit 0
+if grep -q 'bsp_display_reinit_panel' "$cfile"; then
+  echo "BSP panel patch: an older panel helper is present and this patch will not apply cleanly" >&2
+  exit 1
 fi
 
 patch --forward --batch --directory "$root" -p1 < "$patch"

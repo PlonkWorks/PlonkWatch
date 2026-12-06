@@ -298,23 +298,41 @@ static void radio_task(void *unused)
         xSemaphoreGive(s_lock);
 
         // Send before stopping, while the phone is still listening.
+        // The tick above saw the queue still full, so it could not start
+        // the 3 s quiet. Tick again once the acks have landed. Keep a buzz
+        // the first tick already latched; the second tick starts clean.
         if (s_controller_on) {
+            const bool buzz = command.buzz;
             flush_while_listening();
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            radio_session_tick(&s_session, &view, &command);
+            xSemaphoreGive(s_lock);
+            command.buzz = command.buzz || buzz;
         }
 
+        bool stop_failed = false;
         if (command.controller_on && !s_controller_on) {
             if (ble_nus_start(DEVICE_NAME, &BLE_CALLBACKS) == ESP_OK) {
                 s_controller_on = true;
             }
         } else if (!command.controller_on && s_controller_on) {
-            ble_nus_stop();
-            s_controller_on = false;
+            if (ble_nus_stop() == ESP_OK) {
+                s_controller_on = false;
+            } else {
+                stop_failed = true;
+            }
         }
 
         if (command.buzz) {
             motor_buzz(BUZZ_PULSES, BUZZ_ON_MS, BUZZ_OFF_MS);
         }
-        arm_timer(command.deadline_ms, now_ms);
+        // A failed stop must be retried. Waiting out the 5 min gap would
+        // leave the controller running while the scheduler thinks it is off.
+        if (stop_failed) {
+            arm_timer(now_ms + 1000, now_ms);
+        } else {
+            arm_timer(command.deadline_ms, now_ms);
+        }
     }
 }
 
@@ -335,7 +353,8 @@ esp_err_t phone_link_start(void)
     watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_notification_removed, NULL,
                            &s_notification_removed_subscription);
 
-    // Above the NimBLE host task so a stop isn't stuck behind the host.
+    // Below the NimBLE host task. nimble_port_stop waits for the host, so
+    // this task must not outrank it.
     if (xTaskCreate(radio_task, "radio", 4096, NULL, 5, &s_radio_task) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }

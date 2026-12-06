@@ -353,10 +353,17 @@ esp_err_t ble_nus_stop(void)
         ble_gap_terminate(s_connection, BLE_ERR_REM_USER_CONN_TERM);
     }
     const int stopped = nimble_port_stop();
-    if (stopped == 0) {
-        nimble_port_deinit();
-    } else {
-        ESP_LOGW(TAG, "NimBLE stop returned %d", stopped);
+    if (stopped != 0) {
+        // Leave s_started set. Clearing it made the next start call
+        // nimble_port_init on a controller that was still up, and every
+        // later check-in failed the same way.
+        ESP_LOGW(TAG, "NimBLE stop returned %d; leaving the controller up", stopped);
+        return ESP_FAIL;
+    }
+    const esp_err_t deinited = nimble_port_deinit();
+    if (deinited != ESP_OK) {
+        ESP_LOGW(TAG, "NimBLE deinit failed: %s", esp_err_to_name(deinited));
+        return ESP_FAIL;
     }
     s_connection = BLE_HS_CONN_HANDLE_NONE;
     s_tx_subscribed = false;
@@ -365,7 +372,7 @@ esp_err_t ble_nus_stop(void)
     taskEXIT_CRITICAL(&s_timing_lock);
     s_started = false;
     s_stopping = false;
-    return stopped == 0 ? ESP_OK : ESP_FAIL;
+    return ESP_OK;
 }
 
 bool ble_nus_tx_subscribed(void)

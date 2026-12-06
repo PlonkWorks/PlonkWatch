@@ -183,6 +183,47 @@ static void test_usb_holds_the_radio(void)
     CHECK(down.deadline_ms == unplugged + RADIO_INTERVAL_MS);
 }
 
+static void test_usb_buzzes_once(void)
+{
+    printf("a tethered session buzzes once for a new notification\n");
+    radio_session_t session;
+    radio_session_init(&session);
+
+    tick(&session, 0, true, false, false);
+    radio_session_on_notification_stored(&session);
+    radio_session_on_notification_stored(&session);
+    radio_command_t buzzed = tick(&session, 1000, true, true, true);
+    CHECK(buzzed.buzz);
+    CHECK(buzzed.controller_on);
+
+    radio_session_on_notification_stored(&session);
+    radio_command_t quiet = tick(&session, 2000, true, true, true);
+    CHECK(!quiet.buzz);
+    CHECK(quiet.controller_on);
+}
+
+static void test_ack_lets_the_quiet_clock_run(void)
+{
+    printf("acking the last dismiss lets the 3 s quiet clock run\n");
+    radio_session_t session;
+    radio_session_init(&session);
+    tick(&session, RADIO_BOOT_DELAY_MS, false, false, false);
+    tick(&session, RADIO_BOOT_DELAY_MS + RADIO_SESSION_CAP_MS, false, false, false);
+
+    radio_session_dismiss(&session, 7);
+    const uint32_t started = 60000;
+    tick(&session, started, false, false, false);
+
+    radio_command_t waiting = tick(&session, started + 1000, false, true, true);
+    CHECK(waiting.controller_on);
+    CHECK(waiting.deadline_ms == started + RADIO_SESSION_CAP_MS);
+
+    radio_session_ack_dismiss(&session, 7);
+    radio_command_t quiet = tick(&session, started + 1000, false, true, true);
+    CHECK(quiet.controller_on);
+    CHECK(quiet.deadline_ms == started + 1000 + RADIO_QUIET_MS);
+}
+
 static void test_buzz_ignored_while_idle(void)
 {
     printf("a stored notification while the radio is off does not buzz\n");
@@ -204,6 +245,8 @@ int main(void)
     test_dismiss_queue();
     test_one_buzz_per_session();
     test_usb_holds_the_radio();
+    test_usb_buzzes_once();
+    test_ack_lets_the_quiet_clock_run();
     test_buzz_ignored_while_idle();
 
     printf("\n%d checks, %d failed\n", s_checks, s_failures);

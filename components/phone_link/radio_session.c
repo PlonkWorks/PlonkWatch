@@ -112,8 +112,12 @@ void radio_session_tick(radio_session_t *session, const radio_view_t *view, radi
     }
 
     // A PC attached for logs keeps the link up. The cap does not apply.
+    // It is still a session, so a new notification can buzz once.
     if (view->usb_debug) {
         session->usb_holding = true;
+        if (!session->in_session) {
+            begin_session(session, view->now_ms);
+        }
         command->controller_on = true;
         return;
     }
