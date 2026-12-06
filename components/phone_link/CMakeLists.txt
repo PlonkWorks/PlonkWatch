@@ -7,6 +7,7 @@ idf_component_register(
         "line_assembler.c"
         "ble_nus.c"
         "phone_link.c"
+        "radio_session.c"
     INCLUDE_DIRS "include"
     REQUIRES
         bt
