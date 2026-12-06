@@ -8,21 +8,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
-#include "motor.h"
 #include "timekeeping.h"
 #include "watch_events.h"
 
 static const char *TAG = "notifications";
-
-// The buzz for a new notification: two short pulses. Short on purpose: it's
-// noticeable on the wrist, cheap on the battery, and well under the motor's
-// 250 ms safety cap. (3 x 200 ms "buzzed well" in the bring-up test.)
-//
-// Updates buzz too: messaging apps re-post the SAME notification when another
-// message arrives in that chat, and you'd want to feel that.
-#define NEW_NOTIFICATION_PULSES  2
-#define NEW_NOTIFICATION_ON_MS   200
-#define NEW_NOTIFICATION_OFF_MS  150
 
 // About 31 KB, so it lives in PSRAM, not internal RAM.
 static notification_store_t *s_store;
@@ -48,10 +37,10 @@ esp_err_t notifications_init(void)
     return ESP_OK;
 }
 
-void notifications_add(int32_t id, const char *app, const char *title, const char *body)
+bool notifications_add(int32_t id, const char *app, const char *title, const char *body)
 {
     if (s_store == NULL) {
-        return;
+        return false;
     }
     // When it arrived, if we know the time (0 = "unknown", shown as no time).
     const int64_t received = timekeeping_is_valid() ? (int64_t)time(NULL) : 0;
@@ -63,8 +52,8 @@ void notifications_add(int32_t id, const char *app, const char *title, const cha
     // Outside the lock: buzzing and posting don't need it.
     ESP_LOGI(TAG, "%s %ld from %s", result == NOTIFICATION_STORE_ADDED ? "New" : "Updated",
              (long)id, (app != NULL && app[0] != '\0') ? app : "?");
-    motor_buzz(NEW_NOTIFICATION_PULSES, NEW_NOTIFICATION_ON_MS, NEW_NOTIFICATION_OFF_MS);
     post(WATCH_EVENT_NOTIFICATION_ADDED, id, false);
+    return result == NOTIFICATION_STORE_ADDED;
 }
 
 // Remove `id` and, if it was there, tell everyone.

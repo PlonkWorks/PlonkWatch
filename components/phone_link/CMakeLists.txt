@@ -14,4 +14,7 @@ idf_component_register(
         watch_core
         timekeeping
         notifications
+        board
+        esp_timer
+        esp_driver_usb_serial_jtag
 )

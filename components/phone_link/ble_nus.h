@@ -24,7 +24,16 @@ typedef struct {
 } ble_nus_callbacks_t;
 
 // Start Bluetooth and advertise as `device_name`. `callbacks` must stay valid.
+// A second call while already started does nothing and returns ESP_OK.
 esp_err_t ble_nus_start(const char *device_name, const ble_nus_callbacks_t *callbacks);
+
+// Stop advertising, drop the link, and shut the controller down so it can
+// stay off during light sleep. Safe to call when already stopped. Must be
+// called from a task that is not the NimBLE host task.
+esp_err_t ble_nus_stop(void);
+
+// True after the phone has subscribed to TX. False when the controller is stopped.
+bool ble_nus_tx_subscribed(void);
 
 // Send text to the phone, split into chunks that fit the connection's MTU.
 // Returns ESP_ERR_INVALID_STATE if no phone is connected and listening.
