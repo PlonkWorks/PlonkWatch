@@ -50,6 +50,8 @@ static const ble_uuid128_t NUS_TX_UUID = BLE_UUID128_INIT(       // ...0003: we 
 #define SEND_RETRY_DELAY_MS    20
 
 static const ble_nus_callbacks_t *s_callbacks;
+static bool s_started;
+static bool s_stopping;   // gap events must not advertise again while we tear down
 static uint8_t  s_own_address_type;
 static uint16_t s_connection = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_tx_value_handle;    // filled in by NimBLE when the table is registered
@@ -176,11 +178,15 @@ static int on_gap_event(struct ble_gap_event *event, void *arg)
         if (s_callbacks->on_disconnect != NULL) {
             s_callbacks->on_disconnect();
         }
-        start_advertising();
+        if (!s_stopping) {
+            start_advertising();
+        }
         return 0;
 
     case BLE_GAP_EVENT_ADV_COMPLETE:
-        start_advertising();
+        if (!s_stopping) {
+            start_advertising();
+        }
         return 0;
 
     case BLE_GAP_EVENT_SUBSCRIBE:
@@ -301,7 +307,11 @@ static void host_task(void *unused)
 esp_err_t ble_nus_start(const char *device_name, const ble_nus_callbacks_t *callbacks)
 {
     ESP_RETURN_ON_FALSE(device_name != NULL && callbacks != NULL, ESP_ERR_INVALID_ARG, TAG, "NULL argument");
+    if (s_started) {
+        return ESP_OK;
+    }
     s_callbacks = callbacks;
+    s_stopping = false;
 
     ESP_RETURN_ON_ERROR(nimble_port_init(), TAG, "NimBLE init");
 
@@ -326,12 +336,53 @@ esp_err_t ble_nus_start(const char *device_name, const ble_nus_callbacks_t *call
 
     ble_store_config_init();
     nimble_port_freertos_init(host_task);
+    s_started = true;
     return ESP_OK;
+}
+
+esp_err_t ble_nus_stop(void)
+{
+    if (!s_started) {
+        return ESP_OK;
+    }
+    // The host task is the one inside nimble_port_run(). Stopping from there
+    // waits for itself. Callers are the radio task.
+    s_stopping = true;
+    ble_gap_adv_stop();
+    if (s_connection != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(s_connection, BLE_ERR_REM_USER_CONN_TERM);
+    }
+    const int stopped = nimble_port_stop();
+    if (stopped != 0) {
+        // Leave s_started set. Clearing it made the next start call
+        // nimble_port_init on a controller that was still up, and every
+        // later check-in failed the same way.
+        ESP_LOGW(TAG, "NimBLE stop returned %d; leaving the controller up", stopped);
+        return ESP_FAIL;
+    }
+    const esp_err_t deinited = nimble_port_deinit();
+    if (deinited != ESP_OK) {
+        ESP_LOGW(TAG, "NimBLE deinit failed: %s", esp_err_to_name(deinited));
+        return ESP_FAIL;
+    }
+    s_connection = BLE_HS_CONN_HANDLE_NONE;
+    s_tx_subscribed = false;
+    taskENTER_CRITICAL(&s_timing_lock);
+    s_timing.connected = false;
+    taskEXIT_CRITICAL(&s_timing_lock);
+    s_started = false;
+    s_stopping = false;
+    return ESP_OK;
+}
+
+bool ble_nus_tx_subscribed(void)
+{
+    return s_started && s_tx_subscribed;
 }
 
 bool ble_nus_is_connected(void)
 {
-    return s_connection != BLE_HS_CONN_HANDLE_NONE;
+    return s_started && s_connection != BLE_HS_CONN_HANDLE_NONE;
 }
 
 void ble_nus_get_timing(ble_nus_timing_t *timing)

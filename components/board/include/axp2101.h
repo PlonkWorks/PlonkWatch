@@ -2,14 +2,14 @@
 //
 // SAFETY FIRST: this chip powers the ESP32, the display and every other rail,
 // and it controls the Li-ion charger. This driver is deliberately READ-MOSTLY.
-// It makes exactly two writes, both at init:
+// It makes exactly two writes at init:
 //   1. Turn on the USB-voltage and system-voltage measurement (ADC) channels.
 //   2. Limit the battery charge current to 400 mA. This unit shipped set to
 //      1100 mA (about 2.75C for the ~400 mAh cell), which is hard on a small
 //      LiPo. 400 mA (~1C) matches what Waveshare's own factory firmware sets.
 //      Decided with Aaron, 2026-11-13.
-// It never touches rail voltages, rail enables, the charge voltage (4.2 V), or
-// any other charger setting.
+// A third write, axp2101_set_aldo2(), toggles only ALDO2's enable bit while
+// the screen is off. It does not change rail voltages or the charger.
 //
 // Register facts come from the X-Powers AXP2101 datasheet V1.0 (section 6.13);
 // the section number is quoted next to each register in axp2101.c.
@@ -57,6 +57,11 @@ esp_err_t axp2101_init(i2c_master_bus_handle_t bus);
 
 // Read a fresh status snapshot. Thread-safe.
 esp_err_t axp2101_read_status(axp2101_status_t *status);
+
+// Enable or disable ALDO2 only. Read-modify-write of REG 90h bit 1, then
+// read it back. Does not change any other rail or the charge settings.
+// ALDO2 is the panel's DSI_PWR_EN (docs/hardware.md section 4).
+esp_err_t axp2101_set_aldo2(bool on);
 
 // Human-readable names, for logs and the UI.
 const char *axp2101_charge_state_name(axp2101_charge_state_t state);

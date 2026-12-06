@@ -201,10 +201,15 @@ with color values in it.
   off ──(PWR; a wrist raise if "Raise to wake" is on; a tap if "Tap to wake" is on)──▶ on, showing the time
   ```
   - **PWR while on:** on the watch face → screen off; anywhere else → home.
-  - **"Off" = panel brightness 0** (DCS command 0x51 via `bsp_display_brightness_set`, the only
-    display control the BSP exposes). Verified **totally dark** on the CO5300. LVGL keeps
-    running, so the face is current on wake. Panel sleep-in (0x10) or cutting ALDO2 could save
-    more; that's decided by the battery measurements, not guessed.
+  - **"Off"** sets panel brightness to 0, then cuts AXP2101 ALDO2 (the panel's `DSI_PWR_EN`).
+    **"On"** turns that rail back on, re-inits the panel through the BSP, and sets brightness.
+    LVGL keeps running either way. The watch face's 1 Hz timer pauses on `SCREEN_OFF` and
+    paints once on `SCREEN_ON`, so a dark face does not wake the chip every second.
+    **Glass check (Aaron, 2026-12-06, firmware `3448991`):** the face came back bright and
+    the right way up, and a raise after the screen went dark still wakes it. `s_panel_rail_off`
+    stays true. The sleep-in fallback in `screen.c` was not needed (`docs/hardware.md`
+    section 4). How much current that rail saves is not measured yet. Brightness 0 alone was
+    verified totally dark on the CO5300 (2026-11-13).
   - **Wake shield:** while off, an invisible object on LVGL's top layer covers the screen, so
     the waking tap (or a sleeve brush) can't press anything underneath. Verified: a wake tap
     has no other effect.
@@ -238,9 +243,10 @@ with color values in it.
   - **Known limits:** a lazy tilt with the arm already on the desk doesn't wake it (it looks
     like typing; tap to wake covers it). It's tuned for the left wrist only.
   - The 100 mg threshold sits above the motor's own 10–53 mg shake, so a buzz can't start it.
-- **Normal idle = automatic light sleep with BLE connected** (`components/power/light_sleep.c`,
-  2026-11-13). ESP-IDF power management puts the chip into light sleep whenever every task is
-  waiting, and scales the CPU between 40 and 240 MHz:
+- **Normal idle = automatic light sleep.** ESP-IDF power management puts the chip into light
+  sleep whenever every task is waiting, and scales the CPU between 40 and 240 MHz
+  (`components/power/light_sleep.c`, 2026-11-13). From 2026-12-06 the Bluetooth controller is
+  stopped between phone check-ins (below). The 2026-11-14 numbers are the connected baseline.
 
   | State | CPU | Light sleep | Who decides |
   |---|---|---|---|
@@ -248,11 +254,12 @@ with color values in it.
   | Screen off | 40 MHz when awake | between events | ESP-IDF |
   | USB to a PC | as above | never | `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION`: logs and flashing keep working |
 
-  - **What wakes it while the screen is off:** Bluetooth connection events, the battery poll
-    (5 s), the watch face's 1 s tick, and three **level-triggered** wake pins: PWR (GPIO10,
-    `pwr_button.c`), IMU INT1 (GPIO21, `raise.c`) and touch INT (GPIO38, `screen.c`, only
-    with Tap to wake on). Light sleep can only wake on a level, never an edge, so each pin's
-    interrupt masks itself and its task unmasks it after handling (`light_sleep.h`).
+  - **What wakes it while the screen is off:** the battery poll (5 s), a phone check-in when
+    one is due, and three **level-triggered** wake pins: PWR (GPIO10, `pwr_button.c`), IMU
+    INT1 (GPIO21, `raise.c`) and touch INT (GPIO38, `screen.c`, only with Tap to wake on).
+    The watch face's 1 Hz timer is paused while the screen is off, so it is not a wake source
+    in the dark. Light sleep can only wake on a level, never an edge, so each pin's interrupt
+    masks itself and its task unmasks it after handling (`light_sleep.h`).
   - **LVGL reads its clock from esp_timer** instead of being ticked by esp_lvgl_port's 5 ms
     timer, which would wake the chip 200 times a second. LVGL then only wakes for its own
     timers, and its clock never stops, so the face is current on wake. Only the home app is
@@ -320,7 +327,19 @@ with color values in it.
     5–20 ms sleep: raise-to-wake's polling.** After every movement `raise.c` reads the IMU
     every 10 ms for up to 2.5 s, but the IMU only makes a sample every ~48 ms, so most reads
     find nothing new. Everything else (Bluetooth, the 1 s tick, the battery poll, the wake
-    pins) adds up to only about 1.3 wake-ups a second. Raise polling is the next step.
+    pins) adds up to only about 1.3 wake-ups a second. Raise polling is the next step if a
+    later wear shows it still dominating once the radio is off.
+
+    **Radio quiet (2026-12-06, not worn yet).** Between check-ins the NimBLE controller is
+    stopped, so the watch is not connectable and the 40 MHz crystal can drop. A check-in
+    starts 5 s after boot, then every 5 minutes after the previous session ended, and also
+    when a notification is dismissed on the watch. A session advertises for up to 30 s, takes
+    what the phone sends, sends queued dismisses and one battery status, and stops. Raise,
+    PWR, and tap do not start one. While USB serial/JTAG is attached to a PC the controller
+    stays up, so logs and flashing stay live. A dumb charger does not. The phone icon shows
+    disconnected while the controller is stopped. One buzz per session, and only for a
+    notification id that was not already stored. The wear's %/hour is not in yet. The row to
+    beat is still **13.8 %/hour**.
 - **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
   deep sleep only **PWR (GPIO10)** and the **IMU (GPIO21)** can wake the watch, because the S3's
   deep-sleep wake pins are GPIO0–21 (verified; see hardware.md section 5).
@@ -335,8 +354,9 @@ with color values in it.
   and "screen off" only sets brightness to 0. That's where the battery work starts: light
   sleep is step 1; next come the Bluetooth connection interval and the panel itself.
 - **Rail switching** (from the schematic's rail map, hardware.md section 5): ALDO1 = audio,
-  ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. These are the knobs
-  for deeper power saving. Each one is a deliberate, tested decision, never a default.
+  ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. Screen off cuts
+  ALDO2, and the panel came back cleanly on the glass (hardware.md section 4). The current
+  that saves is not measured. The other rails stay as the chip left them.
 - **Power-chip events must be polled:** the AXP2101's IRQ pin isn't wired to the ESP32.
   Short PWR presses are visible directly on GPIO10 (`components/power/pwr_button.c`).
 
@@ -414,10 +434,11 @@ as "not handled yet".
 ## 7a. Notifications (epic #8)
 
 ```
- phone ──GB notify──▶ phone_link ──notifications_add()──▶ notifications ──▶ buzz (motor)
-                                                              │
-                                     WATCH_EVENT_NOTIFICATION_ADDED ──▶ watch face "N new",
-                                                                         notifications app
+ phone ──GB notify──▶ phone_link ──notifications_add()──▶ notifications
+                         │                                    │
+                         │ true only when this id is new      │ WATCH_EVENT_NOTIFICATION_ADDED
+                         ▼                                    ▼
+              one buzz per radio session          watch face "N new", notifications app
  you tap Dismiss ──notifications_dismiss()──▶ WATCH_EVENT_NOTIFICATION_REMOVED
                                               (dismissed_on_watch) ──▶ phone_link ──DISMISS──▶ phone
  phone clears it ──GB notify-──▶ phone_link ──notifications_remove_from_phone()──▶ gone on the watch
@@ -426,7 +447,9 @@ as "not handled yet".
 - **Store** (`notification_store.c`, pure C, host-tested): the newest 20, newest first, in
   PSRAM. Same ID again = an update (a second message in that chat): replaced, moved to the
   top, unread again. RAM only: a reboot clears it (the phone still has them).
-- **Alert:** 2 × 200 ms buzzes, for new notifications *and* updates. The screen isn't touched.
+- **Alert:** 2 × 200 ms buzzes, once per radio session, and only when a notification id was
+  not already stored. An update of an existing id does not buzz. The screen isn't touched.
+  The buzz comes from the phone link (`motor_buzz(2, 200, 150)`), not from `notifications_add`.
 - **Email subject** goes in as the first line of the body; texts with no title use the sender.
 - **Text the font can't draw** (`display_text.c`, pure C, host-tested): the Montserrat fonts are
   ASCII-only, so before text reaches a label, curly quotes, dashes, accented letters, `…` etc.

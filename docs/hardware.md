@@ -149,8 +149,18 @@ Notes:
 - **Panel power** *(schematic)*: the panel's logic supplies (VCI, VDDIO) come from the main
   VCC3V3 rail, which can't be switched off. But its **`DSI_PWR_EN` pin is pulled up (10 kΩ)
   to AXP2101 ALDO2**, and nothing else uses ALDO2. So switching ALDO2 off should fully power
-  down the panel's internal supply. That's the candidate for a true "screen off" in the
-  power epic (#5). It's untested, and the panel needs re-initialising afterwards.
+  down the panel's internal supply.
+  Firmware (2026-12-06) does that: screen off sets brightness to 0, then
+  `axp2101_set_aldo2(false)`. Screen on turns ALDO2 back on and re-inits the panel
+  (`bsp_display_reinit_panel`: reset, init, the same 22-column gap, display on) before
+  brightness. The panel handle is static inside the Waveshare BSP, and `managed_components/`
+  is gitignored, so those two helpers are a patch
+  (`components/board/patches/bsp-panel-power.patch`, applied at configure against BSP 2.0.0).
+  A component update that rejects the patch fails the build until the patch is refreshed.
+  **Glass check (Aaron, 2026-12-06, firmware `3448991`, USB still attached):** the face
+  came back bright and the right way up, and raising the wrist after the screen went dark
+  still works. `s_panel_rail_off` stays true. The sleep-in fallback (command 0x10) was not
+  needed. How much current ALDO2 off saves has not been measured.
 - Interface straps *(schematic)*: IM1 high, IM0 low = QSPI mode. The touch controller (FT3168)
   sits inside the display module on the same connector (TP_SCL/SDA/INT/RESET).
 
@@ -489,5 +499,6 @@ coyopedal, cspeer1978 waveshare-watch-rs.
       before ever switching it off (power epic #5).
 - [ ] Board is Rev1.1 but the schematic is V1.0. What changed? (Ask Waveshare, or watch for
       anything that disagrees with V1.0.)
-- [ ] Does switching ALDO2 off (the display's `DSI_PWR_EN`) save real power, and does the
-      panel come back cleanly? (power epic #5)
+- [x] Does the panel come back cleanly after ALDO2 off? → **yes** (Aaron, 2026-12-06,
+      firmware `3448991`: face bright, right way up, raise still wakes). Section 4.
+- [ ] Does switching ALDO2 off save real power? Not measured. The wear %/hour is still open.

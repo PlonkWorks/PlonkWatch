@@ -1,13 +1,15 @@
 // Notifications service (epic #8): holds the phone's notifications and tells
 // you when one arrives.
 //
-//   phone sends one     -> notifications_add()            -> buzz + WATCH_EVENT_NOTIFICATION_ADDED
+//   phone sends one     -> notifications_add()            -> WATCH_EVENT_NOTIFICATION_ADDED
+//                          (the phone link buzzes; this service does not)
 //   phone removes one   -> notifications_remove_from_phone() -> WATCH_EVENT_NOTIFICATION_REMOVED
 //   you dismiss one     -> notifications_dismiss()        -> WATCH_EVENT_NOTIFICATION_REMOVED
 //                          (dismissed_on_watch = true, so phone_link tells the phone)
 //
-// A new notification BUZZES and does NOT light the screen: you choose whether
-// to look (Aaron, 2026-11-13; docs/architecture.md section 6).
+// A new notification does NOT light the screen: you choose whether to look
+// (Aaron, 2026-11-13; docs/architecture.md section 6). The phone link buzzes,
+// once per radio session, so a batch does not buzz once per message.
 //
 // The watch keeps the newest NOTIFICATION_STORE_CAPACITY; they're in RAM only,
 // so a reboot clears them (the phone still has them).
@@ -26,9 +28,10 @@
 // the phone link starts.
 esp_err_t notifications_init(void);
 
-// A notification from the phone: store it (replacing one with the same ID),
-// buzz, and post WATCH_EVENT_NOTIFICATION_ADDED.
-void notifications_add(int32_t id, const char *app, const char *title, const char *body);
+// A notification from the phone: store it (replacing one with the same ID)
+// and post WATCH_EVENT_NOTIFICATION_ADDED. Returns true only when this id
+// was not already stored.
+bool notifications_add(int32_t id, const char *app, const char *title, const char *body);
 
 // The phone says this notification is gone (you dealt with it on the phone).
 void notifications_remove_from_phone(int32_t id);

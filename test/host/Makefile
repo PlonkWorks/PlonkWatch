@@ -42,7 +42,12 @@ $(BUILD)/test_raise: test_raise.c check.h raise_recordings.h \
 #   python3 make_raise_recordings.py > raise_recordings.h
 
 # Runs every test program, even if an earlier one fails, then fails if any did.
-TESTS := test_phone_link test_notifications test_raise
+$(BUILD)/test_radio_session: test_radio_session.c check.h \
+                             $(PHONE_LINK)/radio_session.c $(PHONE_LINK)/radio_session.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -I$(PHONE_LINK) -o $@ test_radio_session.c $(PHONE_LINK)/radio_session.c $(LDLIBS)
+
+TESTS := test_phone_link test_notifications test_raise test_radio_session
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@status=0; \
 	for t in $(TESTS); do \

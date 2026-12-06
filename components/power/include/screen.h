@@ -7,9 +7,10 @@
 // screen off; anywhere else it takes you home. A notification does NOT wake
 // the screen: it buzzes, and you choose whether to look (architecture.md, 6).
 //
-// "Off" today = panel brightness 0 (the only display control the Waveshare
-// BSP exposes; see docs/architecture.md section 6). LVGL keeps running, so
-// the watch face is up to date the moment you wake it.
+// "Off" cuts AXP2101 ALDO2 after brightness 0, which drops the panel's
+// DSI_PWR_EN. Waking turns the rail back on and re-inits the panel.
+// If that fails on the bench, s_panel_rail_off in screen.c flips to a
+// panel sleep command and the rail stays on. LVGL keeps running either way.
 //
 // Power: while the screen is on, the chip runs at full speed and never light
 // sleeps (two power-management locks), so the UI feels as it always did.

@@ -11,6 +11,7 @@
 #include "esp_lvgl_port.h"
 
 #include "app_manager.h"
+#include "axp2101.h"
 #include "light_sleep.h"
 #include "settings.h"
 #include "watch_events.h"
@@ -22,6 +23,13 @@ static const char *TAG = "screen";
 // hard on the eyes and the 400 mAh battery. (A Brightness setting can come later.)
 #define SCREEN_ON_BRIGHTNESS_PERCENT  60
 #define SCREEN_OFF_BRIGHTNESS_PERCENT 0
+
+// true: screen off cuts AXP2101 ALDO2 (the panel's DSI_PWR_EN).
+// false: leave the rail on and send the panel to sleep instead. Flip this
+// if a bench shows ALDO2 off kills the picture or tap-to-wake, and write
+// what happened in docs/hardware.md.
+static bool s_panel_rail_off = true;
+static bool s_rail_is_off;
 
 // How often to check whether the timeout has passed. Small enough that the
 // screen goes off within a quarter-second of the setting.
@@ -222,6 +230,13 @@ static void wake(wake_reason_t reason)
         set_touch_wakes_chip(false);
         lv_display_trigger_activity(NULL);   // a full timeout from now
         lv_timer_resume(s_timeout_timer);
+        if (s_rail_is_off) {
+            axp2101_set_aldo2(true);
+            bsp_display_reinit_panel();
+            s_rail_is_off = false;
+        } else if (!s_panel_rail_off) {
+            bsp_display_panel_on(true);
+        }
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
         // Woken by a tap: the finger is still on the shield, so
         // on_shield_released() drops it. Otherwise drop it now.
@@ -250,6 +265,12 @@ void screen_sleep(void)
         app_manager_go_home();            // so waking always shows the time
         add_wake_shield();
         bsp_display_brightness_set(SCREEN_OFF_BRIGHTNESS_PERCENT);
+        if (s_panel_rail_off) {
+            axp2101_set_aldo2(false);
+            s_rail_is_off = true;
+        } else {
+            bsp_display_panel_on(false);
+        }
         lv_timer_pause(s_timeout_timer);  // nothing to time out while off
         set_touch_wakes_chip(settings_tap_to_wake());
         stay_awake(false);                // the chip may sleep between events now

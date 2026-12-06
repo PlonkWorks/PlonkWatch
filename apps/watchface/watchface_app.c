@@ -51,6 +51,8 @@ static esp_event_handler_instance_t s_phone_disconnected_subscription;
 static esp_event_handler_instance_t s_notification_added_subscription;
 static esp_event_handler_instance_t s_notification_removed_subscription;
 static esp_event_handler_instance_t s_settings_subscription;
+static esp_event_handler_instance_t s_screen_off_subscription;
+static esp_event_handler_instance_t s_screen_on_subscription;
 // What's on screen now ("1:05PM" or "13:05"). Comparing the formatted text
 // (not just the minute) means a timezone or 12/24-hour change shows up
 // within a second, too.
@@ -176,6 +178,26 @@ static void on_battery_changed(void *arg, esp_event_base_t base, int32_t id, voi
     watch_ui_unlock();
 }
 
+// The 1 Hz tick wakes the chip. While the screen is off there is nothing to
+// paint, so the tick pauses. On wake it paints the current time once, then
+// resumes. Runs on the event loop, so it takes the display lock.
+static void on_screen(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (!watch_ui_lock()) {
+        return;
+    }
+    if (s_tick_timer != NULL) {
+        if (id == WATCH_EVENT_SCREEN_OFF) {
+            lv_timer_pause(s_tick_timer);
+        } else {
+            s_shown_time[0] = '\0';
+            on_tick(s_tick_timer);
+            lv_timer_resume(s_tick_timer);
+        }
+    }
+    watch_ui_unlock();
+}
+
 // Runs in the event loop task: a setting changed (maybe 12/24-hour), so redraw
 // the time now rather than at the next minute.
 static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -290,6 +312,8 @@ static void watchface_open(lv_obj_t *screen)
 
     // And settings: redraw the time if 12/24-hour changes.
     watch_events_subscribe(WATCH_EVENT_SETTINGS_CHANGED, on_settings_changed, NULL, &s_settings_subscription);
+    watch_events_subscribe(WATCH_EVENT_SCREEN_OFF, on_screen, NULL, &s_screen_off_subscription);
+    watch_events_subscribe(WATCH_EVENT_SCREEN_ON, on_screen, NULL, &s_screen_on_subscription);
 
     s_shown_time[0] = '\0';   // force the first draw
     s_tick_timer = lv_timer_create(on_tick, TICK_PERIOD_MS, NULL);
@@ -305,6 +329,8 @@ static void watchface_close(void)
     watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_ADDED, s_notification_added_subscription);
     watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_REMOVED, s_notification_removed_subscription);
     watch_events_unsubscribe(WATCH_EVENT_SETTINGS_CHANGED, s_settings_subscription);
+    watch_events_unsubscribe(WATCH_EVENT_SCREEN_OFF, s_screen_off_subscription);
+    watch_events_unsubscribe(WATCH_EVENT_SCREEN_ON, s_screen_on_subscription);
     s_tick_timer = NULL;
     s_time_label = NULL;      // the handler checks this before touching the UI
     s_ampm_label = NULL;

@@ -30,6 +30,10 @@ static const char *TAG = "axp2101";
 #define REG_VSYS_HIGH          0x3A  // 6.13.2.37 system voltage, bits 13:8
 #define REG_VSYS_LOW           0x3B  // 6.13.2.38 system voltage, bits 7:0
 #define REG_BATTERY_PERCENT    0xA4  // 6.13.2.88 fuel gauge result, 0-100 (read-only)
+#define REG_LDO_ONOFF          0x90  // LDO on/off control 0. Bit 1 is ALDO2
+                                     // (X-Powers AXP2101; XPowersLib enableALDO2).
+
+#define ALDO2_ENABLE           (1 << 1)
 
 // REG 00h bits
 #define STATUS1_VBUS_GOOD          (1 << 5)
@@ -210,6 +214,33 @@ esp_err_t axp2101_init(i2c_master_bus_handle_t bus)
 
     ESP_LOGI(TAG, "Ready at 0x%02X", AXP2101_I2C_ADDRESS);
     return ESP_OK;
+}
+
+esp_err_t axp2101_set_aldo2(bool on)
+{
+    ESP_RETURN_ON_FALSE(s_device != NULL, ESP_ERR_INVALID_STATE, TAG, "call axp2101_init first");
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint8_t reg = 0;
+    esp_err_t err = read_register(REG_LDO_ONOFF, &reg);
+    if (err == ESP_OK) {
+        const uint8_t wanted = on ? (uint8_t)(reg | ALDO2_ENABLE) : (uint8_t)(reg & ~ALDO2_ENABLE);
+        if (wanted != reg) {
+            err = write_register(REG_LDO_ONOFF, wanted);
+        }
+        uint8_t check = 0;
+        if (err == ESP_OK) {
+            err = read_register(REG_LDO_ONOFF, &check);
+        }
+        if (err == ESP_OK && ((check & ALDO2_ENABLE) != 0) != on) {
+            ESP_LOGE(TAG, "ALDO2 did not stick: REG90=0x%02X, wanted %s", check, on ? "on" : "off");
+            err = ESP_FAIL;
+        } else if (err == ESP_OK) {
+            ESP_LOGI(TAG, "ALDO2 %s (REG90=0x%02X)", on ? "on" : "off", check);
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return err;
 }
 
 esp_err_t axp2101_read_status(axp2101_status_t *status)

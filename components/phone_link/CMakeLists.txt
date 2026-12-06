@@ -7,10 +7,14 @@ idf_component_register(
         "line_assembler.c"
         "ble_nus.c"
         "phone_link.c"
+        "radio_session.c"
     INCLUDE_DIRS "include"
     REQUIRES
         bt
         watch_core
         timekeeping
         notifications
+        board
+        esp_timer
+        esp_driver_usb_serial_jtag
 )
