@@ -54,8 +54,14 @@
 #define DATE_ROW_Y          30    // top of "May", "20" and the weekday box
 #define DATE_CAPTION_Y      86    // top of "MONTH" and "DAY", just under the values
 #define DAY_NUMBER_X        170   // left edge of "20" (clears the widest month, "May")
-#define WEEKDAY_BOX_WIDTH   130   // fits the widest weekday, "Wed", in the 48 px font
-#define WEEKDAY_BOX_HEIGHT  64
+// The weekday box sits in the top-right corner, where the glass is rounded: at
+// the full 48 px font (a 130 x 64 box) its corner was clipped on the watch. So
+// the text is drawn at 75% and the box shrinks around it. LVGL's scale unit is
+// 1/256 (256 = 100%).
+#define WEEKDAY_TEXT_SCALE  (256 * 3 / 4)
+#define WEEKDAY_BOX_WIDTH   104   // fits the widest weekday, "Wed", at 75%
+#define WEEKDAY_BOX_HEIGHT  48
+#define WEEKDAY_BOX_Y       (DATE_ROW_Y + 8)   // keeps it centred on the month and day
 #define DIVIDER_Y           114
 
 // AM/PM pill.
@@ -373,8 +379,14 @@ static void build_date_row(lv_obj_t *screen)
     lv_obj_set_style_border_width(weekday_box, THEME_BORDER, 0);
     lv_obj_set_style_border_color(weekday_box, theme_color(THEME_ROLE_BRAND), 0);
     lv_obj_set_style_radius(weekday_box, THEME_RADIUS, 0);
-    lv_obj_align(weekday_box, LV_ALIGN_TOP_RIGHT, -SIDE_MARGIN, DATE_ROW_Y);
+    lv_obj_align(weekday_box, LV_ALIGN_TOP_RIGHT, -SIDE_MARGIN, WEEKDAY_BOX_Y);
+    // The label's own (unscaled) size is bigger than the box, and a box clips
+    // its children: let this one draw past its edges, since the scaled text fits.
+    lv_obj_add_flag(weekday_box, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     s_weekday_label = add_label(weekday_box, "", THEME_FONT_HUGE, THEME_ROLE_BRAND);
+    lv_obj_set_style_transform_scale(s_weekday_label, WEEKDAY_TEXT_SCALE, 0);
+    lv_obj_set_style_transform_pivot_x(s_weekday_label, lv_pct(50), 0);   // scale around the centre
+    lv_obj_set_style_transform_pivot_y(s_weekday_label, lv_pct(50), 0);
     lv_obj_center(s_weekday_label);
 
     lv_obj_t *divider = add_box(screen, SCREEN_WIDTH - 2 * SIDE_MARGIN, LINE_WIDTH);
