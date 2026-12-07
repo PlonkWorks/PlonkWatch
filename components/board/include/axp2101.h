@@ -8,8 +8,9 @@
 //      1100 mA (about 2.75C for the ~400 mAh cell), which is hard on a small
 //      LiPo. 400 mA (~1C) matches what Waveshare's own factory firmware sets.
 //      Decided with Aaron, 2026-11-13.
-// A third write, axp2101_set_aldo2(), toggles only ALDO2's enable bit while
-// the screen is off. It does not change rail voltages or the charger.
+// A third write, axp2101_set_aldo2(), toggles only ALDO2's enable bit: off
+// while the screen is off, and on at every boot (an ESP32 reset leaves the
+// AXP2101's rails as they were). It does not change rail voltages or the charger.
 //
 // Register facts come from the X-Powers AXP2101 datasheet V1.0 (section 6.13);
 // the section number is quoted next to each register in axp2101.c.
