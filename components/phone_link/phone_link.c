@@ -146,7 +146,9 @@ static void send_queued_dismisses(void)
 
 static void handle_set_time(const gb_message_t *message)
 {
-    if (timekeeping_set_utc((time_t)message->unix_seconds) != ESP_OK) {
+    // Hands the time to timekeeping's own task, which sets the clock a moment
+    // later and measures both clocks' drift (see timekeeping.h).
+    if (timekeeping_sync_from_phone((time_t)message->unix_seconds) != ESP_OK) {
         ESP_LOGE(TAG, "Couldn't set the clock from the phone");
         return;
     }

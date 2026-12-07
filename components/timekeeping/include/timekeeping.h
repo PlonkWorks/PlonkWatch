@@ -6,8 +6,11 @@
 // - The timezone is a POSIX TZ string (e.g. "PST8PDT,M3.2.0,M11.1.0", which
 //   includes the daylight-saving rules). It's saved in NVS, so it survives
 //   reboots. Until one is set, the watch runs in UTC.
-// - For now the time and timezone are set from the PC (tools/set_watch_time.py
-//   via the dev console); later the phone link (epic #7) will set them.
+// - The phone sets the time at every check-in (timekeeping_sync_from_phone);
+//   the PC can set it too (tools/set_watch_time.py via the dev console).
+// - The ESP32 keeps the system clock through light sleep on its internal RC
+//   oscillator (there is no 32 kHz crystal for it on this board), so it drifts
+//   more than the RTC. docs/hardware.md section 5 has the numbers once measured.
 #pragma once
 
 #include <stdbool.h>
@@ -21,8 +24,28 @@
 // Call after nvs_flash_init() and pcf85063_init().
 esp_err_t timekeeping_init(void);
 
-// Set the clock (RTC + system clock) to a UTC time.
+// Set the clock (RTC + system clock) to a UTC time. For an explicit set (the
+// dev console's `settime`): always rewrites the RTC.
 esp_err_t timekeeping_set_utc(time_t utc_seconds);
+
+// The phone sent its time (whole seconds; Gadgetbridge drops the milliseconds).
+// Unlike timekeeping_set_utc(), this:
+//   - sets the system clock to phone + 0.5 s, the middle of the second the
+//     phone truncated;
+//   - rewrites the RTC only when it is more than 2 s off. Rewriting it at every
+//     5-minute check-in would add up to 1 s of error each time and hide how
+//     fast the RTC drifts;
+//   - measures, to about 1 ms, how far the system clock and the RTC are apart
+//     before and after, by waiting for the RTC's second ticks, and keeps that
+//     in a 24-hour log for timekeeping_print_diagnostics().
+// That takes 1-3 s, so it happens in a small "timesync" task: this call only
+// notes when the time arrived and returns at once. The clock is set a moment later.
+esp_err_t timekeeping_sync_from_phone(time_t phone_utc_seconds);
+
+// Diagnostics for the dev console's `timediag` command: how fast the RTC drifts
+// against the phone, how fast the ESP32's sleep clock drifts against the RTC,
+// and the raw log. Lines start with "timediag:", the last is "timediag: end".
+void timekeeping_print_diagnostics(void);
 
 // Set and save the timezone (a POSIX TZ string).
 esp_err_t timekeeping_set_timezone(const char *posix_tz);

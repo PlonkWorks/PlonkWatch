@@ -10,7 +10,8 @@
 //      link (Gadgetbridge over Bluetooth LE)
 //      and small services that POST events: the battery poll (here) and the
 //      PWR button (components/power)
-//   5. the developer console (set time/timezone, battery report, from the PC)
+//   5. the developer console (set time/timezone, battery, clock-drift and
+//      power-chip reports, from the PC)
 //   6. the app manager, which shows the watch face
 //   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake
 //   8. automatic light sleep (components/power): the chip sleeps whenever
@@ -257,6 +258,8 @@ static const dev_console_callbacks_t CONSOLE_CALLBACKS = {
     .set_time     = console_set_time,
     .set_timezone = console_set_timezone,
     .power_report = console_power_report,
+    .time_report  = timekeeping_print_diagnostics,
+    .pmic_report  = axp2101_print_registers,
 };
 
 // ---------------------------------------------------------------------------

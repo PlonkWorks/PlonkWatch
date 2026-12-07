@@ -413,7 +413,19 @@ It's pure C and unit-tested on the host against captured real messages.
 3. The MTU goes up to 256.
 4. `setTime(...)` + `E.setTimeZone(...)`, then `GB({"t":"is_gps_active"})`.
 
-Gadgetbridge sends the time again on every reconnect, and sometimes in between.
+Gadgetbridge sends the time (whole seconds, truncated) on every connect, on an Android time or
+zone change, 5 s after each DST change, and every ~43.9 h (`BangleJSDeviceSupport.transmitTime`,
+`TimeChangeReceiver`). With the radio off between check-ins, the next 5-minute reconnect is what
+delivers it.
+
+**Time-sync policy** (`timekeeping_sync_from_phone`). The system clock (what the face shows) is
+set to the phone's time + 0.5 s, the middle of the second the phone truncated. The RTC is only
+rewritten when it is more than 2 s off: rewriting it every 5 minutes added up to 1 s of error each
+time and hid its drift (a rewrite uses the RTC's STOP bit so it ticks on the true second). Each
+sync also measures system clock minus RTC to about 1 ms, before and after, by waiting for the
+RTC's second ticks, and keeps a 24-hour log; the dev console's `timediag`
+(`tools/diag_report.py`) turns it into both clocks' drift rates. That waiting takes 1–3 s, so it
+runs in timekeeping's own `timesync` task, never in the Bluetooth host task.
 
 **Timezone policy.** The phone only sends the current UTC offset (e.g. `-8.0`), not the
 zone's name or its daylight-saving rules. So:
