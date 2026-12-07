@@ -2,12 +2,14 @@
 //
 // Starts everything in order, then hands the screen to the app manager:
 //   1. settings storage (NVS), the event bus, and your saved preferences
-//   2. display + touch (Waveshare BSP), and an I2C scan for the log
-//   3. drivers and services: power chip, real-time clock + timekeeping,
+//   2. the shared I2C bus and the power chip, which turns the display rail
+//      (ALDO2) on: an ESP32 reset leaves it off if the screen was off
+//   3. display + touch (Waveshare BSP), and an I2C scan for the log
+//   4. drivers and services: real-time clock + timekeeping,
 //      raise-to-wake (IMU), vibration motor + notifications, and the phone
 //      link (Gadgetbridge over Bluetooth LE)
-//   4. small services that POST events: the battery poll (here) and the PWR
-//      button (components/power)
+//      and small services that POST events: the battery poll (here) and the
+//      PWR button (components/power)
 //   5. the developer console (set time/timezone, battery report, from the PC)
 //   6. the app manager, which shows the watch face
 //   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake
@@ -283,7 +285,19 @@ void app_main(void)
     ESP_ERROR_CHECK(watch_events_init());
     settings_init();   // your preferences (12/24-hour clock, ...), before any app reads them
 
-    // 2. Display + touch. This also brings up the shared I2C bus.
+    // 2. The shared I2C bus and the power chip, before the display.
+    // An ESP32 reset (crash, watchdog, reflash) does not reset the AXP2101, so
+    // if the screen was off at that moment its rail (ALDO2) is still off. Turn
+    // it on before the panel is initialised, or the watch boots to a black screen.
+    ESP_ERROR_CHECK(bsp_i2c_init());   // bsp_display_start() calls it again; that's harmless
+    const bool pmic_ok = axp2101_init(bsp_i2c_get_handle()) == ESP_OK;
+    if (!pmic_ok) {
+        ESP_LOGE(TAG, "AXP2101 init failed: no battery readout");
+    } else if (axp2101_set_aldo2(true) != ESP_OK) {
+        ESP_LOGE(TAG, "Could not turn the display rail (ALDO2) on");
+    }
+
+    // 3. Display + touch.
     if (bsp_display_start() == NULL) {
         ESP_LOGE(TAG, "Display failed to start: stopping here");
         return;
@@ -292,11 +306,9 @@ void app_main(void)
     i2c_scan_hit_t hits[MAX_I2C_HITS];
     i2c_scan_bus(bsp_i2c_get_handle(), hits, MAX_I2C_HITS);   // logs what it finds
 
-    // 3 + 4. Drivers, services and the bring-up services that post events.
-    if (axp2101_init(bsp_i2c_get_handle()) == ESP_OK) {
+    // 4. Drivers, services and the bring-up services that post events.
+    if (pmic_ok) {
         xTaskCreate(battery_task, "battery", 4096, NULL, 4, NULL);
-    } else {
-        ESP_LOGE(TAG, "AXP2101 init failed: no battery readout");
     }
 
     if (pcf85063_init(bsp_i2c_get_handle()) != ESP_OK || timekeeping_init() != ESP_OK) {

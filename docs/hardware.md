@@ -232,6 +232,13 @@ Other AXP2101 wiring:
 - **IRQ is not connected to the ESP32.** It goes to a net called `AXP_IRQ`/`EXIO5` that no
   GPIO receives, so battery and charger events must be **polled**.
 - **PWROK → ESP32 `CHIP_PU`:** the AXP2101 holds the ESP32 in reset until its rails are good.
+- **An ESP32 reset does not reset the AXP2101** *(datasheet V1.0 §6.13, register reset types)*.
+  A crash, watchdog reset, `esp_restart()` or reflash leaves every AXP2101 register as it was.
+  Rail enables (REG80–9A) and IRQ enables only return to their eFuse defaults when the PMU
+  itself powers off and on (for example a 6 s PWR hold), and charger and key settings only
+  when the battery is disconnected. So boot must set every rail it relies on: firmware turns
+  ALDO2 on before starting the display (2026-12-07), because a reset while the screen was
+  off used to leave the panel unpowered.
 - **TS pin → a fixed 10 kΩ resistor** (RP2, labelled "thermistor" but sitting on the board,
   not on the battery). Battery-temperature sensing therefore reads a constant ~25 °C.
   Waveshare's factory firmware calls `disableTSPinMeasure()`.

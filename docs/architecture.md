@@ -203,6 +203,9 @@ with color values in it.
   - **PWR while on:** on the watch face → screen off; anywhere else → home.
   - **"Off"** sets panel brightness to 0, then cuts AXP2101 ALDO2 (the panel's `DSI_PWR_EN`).
     **"On"** turns that rail back on, re-inits the panel through the BSP, and sets brightness.
+    **Boot** also turns ALDO2 on, before the display starts: an ESP32 reset (crash, watchdog,
+    reflash) does not reset the AXP2101, so a reset while the screen was off would otherwise
+    boot to a black screen.
     LVGL keeps running either way. The watch face's 1 Hz timer pauses on `SCREEN_OFF` and
     paints once on `SCREEN_ON`, so a dark face does not wake the chip every second.
     **Glass check (Aaron, 2026-12-06, firmware `3448991`):** the face came back bright and
