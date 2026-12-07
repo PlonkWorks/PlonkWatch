@@ -5,8 +5,11 @@
 //   settz <posix_tz>         set the timezone, e.g. settz PST8PDT,M3.2.0,M11.1.0
 //   power                    battery report: the latest run on battery, time
 //                            in light sleep, and what kept the chip awake
+//   timediag                 clock drift: RTC vs phone, ESP32 vs RTC, raw log
+//   pmic                     decoded AXP2101 registers (read-only)
 //
-// The PC side is tools/set_watch_time.py and tools/power_report.py. The
+// The PC side is tools/set_watch_time.py, tools/power_report.py and
+// tools/diag_report.py. The
 // console only parses commands; what they DO is up to the callbacks it's given.
 #pragma once
 
@@ -20,6 +23,10 @@ typedef struct {
     esp_err_t (*set_timezone)(const char *posix_tz);
     // `power` arrived: print the report, each line starting with "power:".
     void (*power_report)(void);
+    // `timediag` arrived: print lines starting with "timediag:", ending "timediag: end".
+    void (*time_report)(void);
+    // `pmic` arrived: print lines starting with "pmic:", ending "pmic: end".
+    void (*pmic_report)(void);
 } dev_console_callbacks_t;
 
 // Start listening for commands in a background task. `callbacks` must stay

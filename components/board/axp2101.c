@@ -1,5 +1,7 @@
 #include "axp2101.h"
 
+#include <stdio.h>
+
 #include "esp_check.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -299,4 +301,143 @@ const char *axp2101_battery_flow_name(axp2101_battery_flow_t flow)
     case AXP2101_BATTERY_DISCHARGING: return "discharging";
     default:                          return "unknown";
     }
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics: a decoded, read-only register dump (dev console `pmic`)
+// ---------------------------------------------------------------------------
+// Bit names come from the AXP2101 datasheet V1.0 (SW charge), the section is
+// next to each table. Nothing here writes to the chip.
+
+// REG 20h, 6.13.2.18: what powered the chip on (bits 5:0).
+static const char *const POWER_ON_SOURCES[8] = {
+    "PWR key", "IRQ pin pulled low", "USB plugged in", "battery charged above 3.3 V",
+    "battery inserted", "EN mode", NULL, NULL,
+};
+
+// REG 21h, 6.13.2.19: what powered it off last time.
+static const char *const POWER_OFF_SOURCES[8] = {
+    "PWR key held", "software (REG10)", "EN pin low", "system voltage too low (VOFF)",
+    "USB over-voltage", "DCDC under-voltage", "DCDC over-voltage", "die over-temperature",
+};
+
+// REG 48h/49h/4Ah, 6.13.2.44-46: interrupt status bits, bit 0 first.
+static const char *const IRQ_NAMES[3][8] = {
+    {"battery under-temp (running)", "battery over-temp (running)", "battery under-temp (charging)",
+     "battery over-temp (charging)", "gauge new SOC", "gauge watchdog", "SOC below shutdown level",
+     "SOC below warning level"},
+    {"PWR key released", "PWR key pressed", "PWR long press", "PWR short press",
+     "battery removed", "battery inserted", "USB removed", "USB plugged in"},
+    {"battery over-voltage", "charge safety timer expired", "die over-temperature",
+     "charge started", "charge done", NULL, "LDO over-current", "watchdog expired"},
+};
+
+// Position of `address` in `list` (the caller guarantees it is there).
+static size_t index_of(const uint8_t *list, size_t length, uint8_t address)
+{
+    for (size_t i = 0; i < length; i++) {
+        if (list[i] == address) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+// Print the names of the set bits in `value`, or "none".
+static void print_bit_names(const char *label, uint8_t value, const char *const names[8])
+{
+    printf("pmic: %s 0x%02X:", label, value);
+    if (value == 0) {
+        printf(" none");
+    }
+    for (int bit = 0; bit < 8; bit++) {
+        if (value & (1 << bit)) {
+            printf(" [%s]", names[bit] ? names[bit] : "reserved");
+        }
+    }
+    printf("\n");
+}
+
+void axp2101_print_registers(void)
+{
+    if (s_device == NULL) {
+        printf("pmic: not initialised\npmic: end\n");
+        return;
+    }
+
+    // Every register we look at, read once under the lock so the picture is consistent.
+    static const uint8_t REGISTERS[] = {
+        0x00, 0x01, 0x10, 0x12, 0x18, 0x20, 0x21, 0x24, 0x27, 0x30,
+        0x40, 0x41, 0x42, 0x48, 0x49, 0x4A, 0x50, 0x61, 0x62, 0x63, 0x64,
+        0x80, 0x90, 0x91, 0xA4,
+    };
+    uint8_t values[sizeof(REGISTERS)];
+    esp_err_t err = ESP_OK;
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (size_t i = 0; i < sizeof(REGISTERS) && err == ESP_OK; i++) {
+        err = read_register(REGISTERS[i], &values[i]);
+    }
+    xSemaphoreGive(s_lock);
+
+    if (err != ESP_OK) {
+        printf("pmic: register read failed (%s)\npmic: end\n", esp_err_to_name(err));
+        return;
+    }
+
+    // Look a register's value up by address (all are in the list above).
+    #define REG(address) (values[index_of(REGISTERS, sizeof(REGISTERS), (address))])
+
+    print_bit_names("power-on reason (REG20)", REG(0x20) & 0x3F, POWER_ON_SOURCES);
+    print_bit_names("last power-off reason (REG21)", REG(0x21), POWER_OFF_SOURCES);
+
+    // The IRQ pin is pulled up to the always-on RTC rail through 10 kOhm (RP5).
+    // It is held low while any ENABLED interrupt is pending (datasheet 6.12.1),
+    // which wastes ~0.33 mA. Our driver never clears them; this shows whether
+    // that is happening.
+    bool line_low = false;
+    for (int byte = 0; byte < 3; byte++) {
+        const uint8_t status = REG(0x48 + byte);
+        const uint8_t enabled = REG(0x40 + byte);
+        char label[48];
+        snprintf(label, sizeof(label), "IRQ pending REG%02X (enabled REG%02X=0x%02X)", 0x48 + byte, 0x40 + byte, enabled);
+        print_bit_names(label, status, IRQ_NAMES[byte]);
+        line_low = line_low || (status & enabled) != 0;
+    }
+    printf("pmic: IRQ line %s\n",
+           line_low ? "HELD LOW by a pending enabled interrupt (~0.33 mA through the 10k pull-up)"
+                    : "idle (no enabled interrupt pending)");
+
+    // Charger, 6.13.2.60-63.
+    const uint8_t term = REG(0x63);
+    printf("pmic: charger: precharge %u mA (REG61=0x%02X), constant current %u mA (REG62=0x%02X), "
+           "termination %u mA %s (REG63=0x%02X), target %u mV (REG64=0x%02X)\n",
+           25u * (REG(0x61) & 0x0F), REG(0x61), charge_current_ma(REG(0x62)), REG(0x62),
+           25u * (term & 0x0F), (term & 0x10) ? "enabled" : "DISABLED", term,
+           charge_voltage_mv(REG(0x64)), REG(0x64));
+
+    // TS pin, 6.13.2.47. On this board it sits on a fixed 10 kOhm resistor.
+    static const char *const TS_SOURCE[4] = {"off", "on with the TS ADC channel", "on only while TS is sampled", "always on"};
+    static const unsigned TS_MICROAMPS[4] = {20, 40, 50, 60};
+    const uint8_t ts = REG(0x50);
+    printf("pmic: TS pin (REG50=0x%02X): %s, current source %s (%u uA)\n", ts,
+           (ts & 0x10) ? "fixed input, ignored by the charger" : "battery-temperature input, AFFECTS the charger",
+           TS_SOURCE[(ts >> 2) & 0x03], TS_MICROAMPS[ts & 0x03]);
+
+    // Power-off voltage, 6.13.2.22, and key timing, 6.13.2.25.
+    static const unsigned ON_MS[4] = {128, 512, 1000, 2000};
+    printf("pmic: power-off below %u mV (REG24=0x%02X)\n", 2600u + 100u * (REG(0x24) & 0x07), REG(0x24));
+    printf("pmic: PWR key (REG27=0x%02X): on after %u ms, hard off after %u s, long press %u.%u s\n",
+           REG(0x27), ON_MS[REG(0x27) & 0x03], 4u + 2u * ((REG(0x27) >> 2) & 0x03),
+           (10u + 5u * ((REG(0x27) >> 4) & 0x03)) / 10u, (10u + 5u * ((REG(0x27) >> 4) & 0x03)) % 10u);
+
+    printf("pmic: status REG00=0x%02X REG01=0x%02X, fuel gauge %u%% (REGA4)\n", REG(0x00), REG(0x01), REG(0xA4));
+    printf("pmic: rails DCDC REG80=0x%02X, LDO REG90=0x%02X REG91=0x%02X; ADC enables REG30=0x%02X\n",
+           REG(0x80), REG(0x90), REG(0x91), REG(0x30));
+    printf("pmic: raw");
+    for (size_t i = 0; i < sizeof(REGISTERS); i++) {
+        printf(" %02X=%02X", REGISTERS[i], values[i]);
+    }
+    printf("\npmic: end\n");
+    #undef REG
 }

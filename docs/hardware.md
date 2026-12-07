@@ -199,6 +199,17 @@ Notes:
 
   For a real watch this means aggressive sleep is **mandatory**, not optional.
 - **Battery percentage is approximate.** Waveshare says voltage is the real measure.
+- **The system clock follows the RC oscillator, not the crystal** *(ESP-IDF v6.0.2 source,
+  `esp_libc/src/port/esp_time_impl.c:93`, called from `esp_hw_support/sleep_modes.c:1573`;
+  seen 2026-12-07)*. While awake, `time()` runs on the 40 MHz crystal timer, but **every wake
+  from light sleep resets it to the RTC slow-clock timer**, which counts the internal ~136 kHz
+  RC oscillator. `settimeofday()` only moves the boot-time base. So the clock jumps at each
+  light-sleep wake by however far the RC has drifted since the previous wake. Seen on USB
+  (almost no light sleep): system clock vs the PCF85063 held to 1 ms for 32 s, then jumped
+  +96 ms at the first light sleep about 42 s after boot, roughly **0.2 % fast (~3 min/day)**.
+  The 5-minute phone sync hides it (up to ~0.6 s between syncs at that rate). The PCF85063 is
+  the better clock; re-reading it into the system clock (on screen-on and every few minutes)
+  is the fix. Measure over a day of wear with `tools/diag_report.py` first.
 - **Light sleep on this board** *(ESP-IDF v6.0.2 source, 2026-11-13; details in
   architecture.md section 6)*:
   - Bluetooth has to keep its sleep clock on the **main 40 MHz crystal** (powered during light
@@ -232,6 +243,20 @@ Other AXP2101 wiring:
 - **IRQ is not connected to the ESP32.** It goes to a net called `AXP_IRQ`/`EXIO5` that no
   GPIO receives, so battery and charger events must be **polled**.
 - **PWROK → ESP32 `CHIP_PU`:** the AXP2101 holds the ESP32 in reset until its rails are good.
+- **The IRQ pin has a 10 kΩ pull-up (RP5) to the always-on `VCC-RTC`** *(schematic)*. The chip
+  holds IRQ low while any *enabled* interrupt is pending, which costs ~0.33 mA, even with the
+  watch off. **On this unit it is held low** (dev console `pmic`, 2026-12-07): most interrupts
+  are enabled by default (REG40/41/42 = `FF FC 5F`) and nothing clears them, so "gauge new SOC",
+  key presses, USB plug-in, charge done and "LDO over-current" were all pending. Not fixed yet.
+- **Registers read on this unit** (`pmic`, 2026-12-07, on USB, charged): TS pin REG50 = `0x12`
+  (already a fixed input, current source off: nothing to fix); precharge 150 mA, termination
+  125 mA enabled (REG61/63 = `06`/`15`); power-off voltage 2.6 V (REG24 = `00`, the lowest);
+  key: on after 128 ms, hard off 6 s, long press 1.5 s (REG27 = `14`); rails DCDC1–4 all on
+  (REG80 = `0F`), every LDO on (REG90 = `FF`, REG91 = `01`), although DCDC2–4, BLDO, DLDO and
+  CPUSLDO feed nothing. Power-on reason: PWR key; last power-off: PWR key held.
+- **The LDO over-current interrupt (REG4A bit 6) was pending** on this unit. It is reset only
+  when the PMU powers off, so it happened at some point since the last 6 s PWR hold. Which LDO
+  is unknown; ALDO2 switching with the screen, and the motor on ALDO3, are the suspects.
 - **An ESP32 reset does not reset the AXP2101** *(datasheet V1.0 §6.13, register reset types)*.
   A crash, watchdog reset, `esp_restart()` or reflash leaves every AXP2101 register as it was.
   Rail enables (REG80–9A) and IRQ enables only return to their eFuse defaults when the PMU
@@ -305,6 +330,16 @@ Driver: `components/board/pcf85063.c`. Datasheet: NXP PCF85063A Rev. 7.
   written as 1, read back as 0 (unchanged).
 - Powered from AXP2101 **RTCLDO** (`VCC-RTC`), with its own 32.768 kHz crystal (Y1) and 22 pF
   load capacitors *(schematic)*. INT → GPIO39.
+- ⚠ **Those 22 pF caps (C22/C23) sit on top of the chip's own integrated load** (7 pF with
+  CAP_SEL = 0, the default; 12.5 pF with 1). The total, roughly 19–20 pF, is above any standard
+  crystal rating, so the RTC is expected to run **slow**: an estimated 40–250 ppm (3.5–22 s/day)
+  depending on the crystal's rated load, which the schematic doesn't give. Not measured yet:
+  `tools/diag_report.py` reports it after a day of phone syncs. The fix is the OFFSET register
+  (02h): 4.34 ppm per step in normal mode, **a positive value slows the clock**, so a slow RTC
+  needs a negative value (PCF85063A datasheet Rev 7.3 §7.2.3; Linux agrees). OFFSET resets to 0
+  if the RTC loses power. Keep CAP_SEL = 0, the lighter load.
+- **The datasheet is now Rev 7.3** (July 2026), which renumbers sections to 7.x; the §8.x
+  references in this section and `pcf85063.c` are Rev 7's numbering.
 - To set the time during development: `python tools/set_watch_time.py` (see the README).
 
 ### Motion sensor: QMI8658 at 0x6B *(verified 2026-11-13)*
@@ -509,3 +544,8 @@ coyopedal, cspeer1978 waveshare-watch-rs.
 - [x] Does the panel come back cleanly after ALDO2 off? → **yes** (Aaron, 2026-12-06,
       firmware `3448991`: face bright, right way up, raise still wakes). Section 4.
 - [ ] Does switching ALDO2 off save real power? Not measured. The wear %/hour is still open.
+- [ ] How fast does the RTC drift (crystal over-loaded by C22/C23, section 5)? Wear a day with
+      the phone, then `python tools/diag_report.py`.
+- [ ] How fast does the ESP32 system clock drift in light sleep (internal RC oscillator, no
+      32 kHz crystal)? Same report. First sight: about 0.2 % fast (section 5).
+- [ ] Which LDO tripped the AXP2101's over-current interrupt (section 5)?

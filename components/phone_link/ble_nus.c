@@ -215,7 +215,15 @@ static int on_gap_event(struct ble_gap_event *event, void *arg)
         return 0;
 
     case BLE_GAP_EVENT_ENC_CHANGE:
-        ESP_LOGI(TAG, "Encryption %s", event->enc_change.status == 0 ? "on (bonded/paired)" : "failed");
+        if (event->enc_change.status == 0) {
+            ESP_LOGI(TAG, "Encryption on (bonded/paired)");
+        } else {
+            // NimBLE status: 0x2xx = HCI error from the controller, 0x5xx = our
+            // security manager, 0x4xx = the phone's; 13 (BLE_HS_ETIMEOUT) = the
+            // 30 s pairing timeout ran out.
+            ESP_LOGW(TAG, "Encryption failed (status %d = 0x%03X)",
+                     event->enc_change.status, event->enc_change.status);
+        }
         return 0;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING: {

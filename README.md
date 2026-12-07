@@ -65,6 +65,14 @@ Latest result (2026-11-14, 3.5 h out and about, with Gadgetbridge's "Request low
 **about 14% per hour, roughly 7 hours from full to empty**, up from about 2 hours before light
 sleep.
 
+**Clock drift and power-chip registers.** Every phone check-in measures how far the watch's
+clocks have drifted. After a day of wear (don't reboot it; the log lives in RAM):
+
+```bash
+python tools/diag_report.py --csv drift.csv     # clock drift + decoded AXP2101 registers
+python tools/diag_report.py --only pmic          # just the power chip
+```
+
 ## Connecting your phone (Android)
 
 The watch talks to **Gadgetbridge**, an open-source companion app with no cloud.

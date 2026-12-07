@@ -64,6 +64,12 @@ esp_err_t axp2101_read_status(axp2101_status_t *status);
 // ALDO2 is the panel's DSI_PWR_EN (docs/hardware.md section 4).
 esp_err_t axp2101_set_aldo2(bool on);
 
+// Diagnostics: print a decoded, READ-ONLY dump of the registers that matter for
+// power and charging (power-on/off reasons, pending interrupts, charger, TS pin,
+// key timing, rails), each line starting with "pmic:", ending with "pmic: end".
+// For the dev console's `pmic` command. Writes nothing to the chip.
+void axp2101_print_registers(void);
+
 // Human-readable names, for logs and the UI.
 const char *axp2101_charge_state_name(axp2101_charge_state_t state);
 const char *axp2101_battery_flow_name(axp2101_battery_flow_t flow);

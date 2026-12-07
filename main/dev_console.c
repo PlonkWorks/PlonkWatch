@@ -57,6 +57,16 @@ static void handle_line(char *line)
         return;
     }
 
+    if (strcmp(line, "timediag") == 0) {
+        s_callbacks->time_report();
+        return;
+    }
+
+    if (strcmp(line, "pmic") == 0) {
+        s_callbacks->pmic_report();
+        return;
+    }
+
     if (line[0] != '\0') {
         printf("dev_console: unknown command \"%s\"\n", line);
     }
@@ -76,7 +86,8 @@ static void console_task(void *unused)
 esp_err_t dev_console_start(const dev_console_callbacks_t *callbacks)
 {
     ESP_RETURN_ON_FALSE(callbacks != NULL && callbacks->set_time != NULL && callbacks->set_timezone != NULL &&
-                        callbacks->power_report != NULL,
+                        callbacks->power_report != NULL && callbacks->time_report != NULL &&
+                        callbacks->pmic_report != NULL,
                         ESP_ERR_INVALID_ARG, TAG, "missing callbacks");
     s_callbacks = callbacks;
 
@@ -96,6 +107,6 @@ esp_err_t dev_console_start(const dev_console_callbacks_t *callbacks)
     BaseType_t created = xTaskCreate(console_task, "dev_console", TASK_STACK_BYTES, NULL, TASK_PRIORITY, NULL);
     ESP_RETURN_ON_FALSE(created == pdPASS, ESP_ERR_NO_MEM, TAG, "task create");
 
-    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>, power)");
+    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>, power, timediag, pmic)");
     return ESP_OK;
 }

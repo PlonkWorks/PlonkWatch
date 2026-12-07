@@ -21,6 +21,7 @@ static const char *TAG = "pcf85063";
 #define TIME_REGISTER_COUNT    7     // seconds, minutes, hours, days, weekdays, months, years
 
 // Control_1 bits
+#define CONTROL_1_STOP         (1 << 5)  // 1 = prescaler held in reset, clock frozen (7.2.1.2 in Rev 7.3)
 #define CONTROL_1_12_HOUR_MODE (1 << 1)  // 0 = 24-hour mode (the default, and what we use)
 
 // Control_2 fields (8.2.2, Table 9 and Table 11)
@@ -209,4 +210,32 @@ esp_err_t pcf85063_write_time(const struct tm *utc)
     };
     ESP_RETURN_ON_ERROR(write_registers(REG_SECONDS, raw, sizeof(raw)), TAG, "write time");
     return ESP_OK;
+}
+
+// Control_1 as it was before pcf85063_write_time_stopped() set STOP, so the
+// release is one short write that restores every other bit.
+static uint8_t s_control_1_running;
+
+esp_err_t pcf85063_write_time_stopped(const struct tm *utc)
+{
+    ESP_RETURN_ON_FALSE(s_device != NULL, ESP_ERR_INVALID_STATE, TAG, "call pcf85063_init first");
+
+    uint8_t control_1;
+    ESP_RETURN_ON_ERROR(read_registers(REG_CONTROL_1, &control_1, 1), TAG, "read Control_1");
+    s_control_1_running = control_1 & ~CONTROL_1_STOP;
+    const uint8_t stopped = control_1 | CONTROL_1_STOP;
+    ESP_RETURN_ON_ERROR(write_registers(REG_CONTROL_1, &stopped, 1), TAG, "set STOP");
+
+    const esp_err_t err = pcf85063_write_time(utc);
+    if (err != ESP_OK) {
+        // Never leave the clock frozen.
+        write_registers(REG_CONTROL_1, &s_control_1_running, 1);
+    }
+    return err;
+}
+
+esp_err_t pcf85063_release_stop(void)
+{
+    ESP_RETURN_ON_FALSE(s_device != NULL, ESP_ERR_INVALID_STATE, TAG, "call pcf85063_init first");
+    return write_registers(REG_CONTROL_1, &s_control_1_running, 1);
 }
