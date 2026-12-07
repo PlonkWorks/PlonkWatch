@@ -10,7 +10,7 @@ Hardware reference: [docs/hardware.md](docs/hardware.md)
 Needs ESP-IDF **v6.0.2**. Plug the watch in over USB-C; it appears as `/dev/ttyACM0`.
 
 ```bash
-source ~/.espressif/tools/activate_idf_v6.0.2.sh   # load ESP-IDF into this shell
+. ~/esp/esp-idf-v6.0.2/export.sh                   # load ESP-IDF into this shell
 idf.py set-target esp32s3                          # first time only
 idf.py -p /dev/ttyACM0 build flash monitor         # Ctrl+] quits the monitor
 ```

@@ -48,11 +48,11 @@
      /* Initilize I2C */
 --- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
 +++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
-@@ -105,6 +105,20 @@
+@@ -105,7 +105,20 @@
   *      - ESP_ERR_INVALID_ARG   Parameter error
   */
  esp_err_t bsp_display_backlight_off(void);
-+
+ 
 +/**
 + * Panel sleep-in 0x10 (false) or sleep-out 0x11 then display-on (true).
 + * The panel handle stays inside this component. This is the fallback if
