@@ -46,3 +46,17 @@ void raise_detector_init(raise_detector_t *detector);
 // goes forward, e.g. uptime) and the three axes in milli-g. Returns true
 // exactly once per raise, on the sample that completes it.
 bool raise_detector_feed(raise_detector_t *detector, int64_t time_ms, int x_mg, int y_mg, int z_mg);
+
+// The reverse, for a screen that a raise turned on: "you've put your arm down
+// again", so the screen can go off without waiting for its timeout.
+// Down means the same as rule 1 above (x <= RAISE_X_DOWN_MG: hanging, or flat
+// on the desk), held for LOWER_HOLD_SAMPLES samples in a row (~140 ms), so a
+// wobble while looking doesn't count.
+typedef struct {
+    int down_samples;   // how many samples in a row with the arm down
+} lower_detector_t;
+
+void lower_detector_init(lower_detector_t *detector);
+
+// One sample's x axis (milli-g). Returns true once the arm has been down long enough.
+bool lower_detector_feed(lower_detector_t *detector, int x_mg);

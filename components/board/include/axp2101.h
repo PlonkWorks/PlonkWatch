@@ -11,6 +11,9 @@
 // A third write, axp2101_set_aldo2(), toggles only ALDO2's enable bit: off
 // while the screen is off, and on at every boot (an ESP32 reset leaves the
 // AXP2101's rails as they were). It does not change rail voltages or the charger.
+// axp2101_switch_off_unused() (battery work, 2026-12-07) turns off interrupts
+// nothing reads and rails that feed nothing. It never touches DCDC1 (the
+// ESP32's own supply), ALDO1-4, voltages, or the charger.
 //
 // Register facts come from the X-Powers AXP2101 datasheet V1.0 (section 6.13);
 // the section number is quoted next to each register in axp2101.c.
@@ -63,6 +66,16 @@ esp_err_t axp2101_read_status(axp2101_status_t *status);
 // read it back. Does not change any other rail or the charge settings.
 // ALDO2 is the panel's DSI_PWR_EN (docs/hardware.md section 4).
 esp_err_t axp2101_set_aldo2(bool on);
+
+// Battery saving, once at boot:
+//  - disable every interrupt and clear the pending ones. The IRQ pin isn't
+//    wired to the ESP32, but a pending enabled interrupt holds it low through
+//    a 10 k pull-up: ~0.33 mA all day.
+//  - switch off the rails that feed nothing on this board: DCDC2-4, BLDO1/2,
+//    CPUSLDO, DLDO1/2 (docs/hardware.md section 5).
+// Each change is read-modify-write and read back. The chip restores its own
+// defaults after a full power-off, so this runs at every boot.
+esp_err_t axp2101_switch_off_unused(void);
 
 // Diagnostics: print a decoded, READ-ONLY dump of the registers that matter for
 // power and charging (power-on/off reasons, pending interrupts, charger, TS pin,

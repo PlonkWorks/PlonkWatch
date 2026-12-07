@@ -161,6 +161,14 @@ Notes:
   came back bright and the right way up, and raising the wrist after the screen went dark
   still works. `s_panel_rail_off` stays true. The sleep-in fallback (command 0x10) was not
   needed. How much current ALDO2 off saves has not been measured.
+  **Since 2026-12-07** screen off follows the datasheet's power-off order (§5.6.3) and adds
+  deep standby (§7.5.37): brightness 0 → sleep-in (0x10) → wait 120 ms (≥ 5 frames) → deep
+  standby (0x4F, 0x01) → ALDO2 off. The controller logic stays on VCC3V3, so without the
+  commands it kept running; sleep-in draws ~135 µA and deep standby ~3 µA (datasheet §6.2 and
+  V0.01, via astronomical-watch). LilyGo measured ~600 µA extra on its 2.06" AMOLED when the
+  panel's power was cut without sleeping it first. Only a RESX low pulse ≥ 3 ms leaves deep
+  standby, and the re-init's reset is 10 ms, so the wake path is unchanged. The deep-standby
+  helper is a second patch, `components/board/patches/bsp-panel-deep-standby.patch`.
 - Interface straps *(schematic)*: IM1 high, IM0 low = QSPI mode. The touch controller (FT3168)
   sits inside the display module on the same connector (TP_SCL/SDA/INT/RESET).
 
@@ -239,6 +247,11 @@ decision (see `components/board/include/axp2101.h`).
 | RTCLDO | VCC-RTC | The PCF85063 RTC. Stays on from the battery while the watch is off. |
 | BLDO1/2, DLDO1/2, CPUSLDO | n/a | Not connected |
 
+**Switched off at every boot** (`axp2101_switch_off_unused()`, 2026-12-07): DCDC2–4,
+BLDO1/2, CPUSLDO and DLDO1/2, the outputs that feed nothing. Read back on this unit: REG80
+`0F → 01`, REG90 `FF → 0F` (ALDO1–4 untouched), REG91 `01 → 00`. ALDO4 stays on until the open
+question below is settled.
+
 Other AXP2101 wiring:
 - **IRQ is not connected to the ESP32.** It goes to a net called `AXP_IRQ`/`EXIO5` that no
   GPIO receives, so battery and charger events must be **polled**.
@@ -247,7 +260,9 @@ Other AXP2101 wiring:
   holds IRQ low while any *enabled* interrupt is pending, which costs ~0.33 mA, even with the
   watch off. **On this unit it is held low** (dev console `pmic`, 2026-12-07): most interrupts
   are enabled by default (REG40/41/42 = `FF FC 5F`) and nothing clears them, so "gauge new SOC",
-  key presses, USB plug-in, charge done and "LDO over-current" were all pending. Not fixed yet.
+  key presses, USB plug-in, charge done and "LDO over-current" were all pending. **Fixed
+  2026-12-07:** boot disables every interrupt (REG40–42 = `00`, nothing reads the pin) and
+  clears the pending ones; `pmic` then reads "IRQ line idle".
 - **Registers read on this unit** (`pmic`, 2026-12-07, on USB, charged): TS pin REG50 = `0x12`
   (already a fixed input, current source off: nothing to fix); precharge 150 mA, termination
   125 mA enabled (REG61/63 = `06`/`15`); power-off voltage 2.6 V (REG24 = `00`, the lowest);
@@ -272,6 +287,14 @@ Other AXP2101 wiring:
   oscillator or keep the 40 MHz crystal running, so the connected-idle current is a real
   unknown (power epic #5).
 - **USB-C:** proper 5.1 kΩ CC pull-downs (sink) and a TVS diode on VBUS.
+- **The battery is probably not 400 mAh.** Others measured this board's stock cell at about
+  100–200 mAh (huseyinkozan, astronomical-watch, against a known load: ~150 mAh; two users in
+  Waveshare issue #6: ~100 mAh from the charge energy). The cell is 28 × 23 × 4 mm, the size of
+  a 160–200 mAh cell. Not measured on our unit (no bench). If true, the 400 mA charge limit is
+  ~2.7C, not ~1C. The firmware still assumes 400 mAh (Aaron, 2026-12-07).
+- **Known fixed drains** (not firmware): R11, the 10 kΩ pull-up on the PWR key's MOSFET, draws
+  ~0.33 mA whenever 3.3 V is up. astronomical-watch also found ~0.9 mA of unexplained floor on
+  the main board in ESP32 deep sleep (~1.2 mA total).
 
 ### PWR button behaviour *(docs + schematic)*
 - **Off → single click** = power on
@@ -548,4 +571,7 @@ coyopedal, cspeer1978 waveshare-watch-rs.
       the phone, then `python tools/diag_report.py`.
 - [ ] How fast does the ESP32 system clock drift in light sleep (internal RC oscillator, no
       32 kHz crystal)? Same report. First sight: about 0.2 % fast (section 5).
-- [ ] Which LDO tripped the AXP2101's over-current interrupt (section 5)?
+- [ ] Which LDO tripped the AXP2101's over-current interrupt (section 5)? (Interrupts are now
+      disabled and cleared at boot, so `pmic` can no longer show it.)
+- [ ] What is the stock cell's real capacity (section 5)? Needs a full charge through a USB
+      power meter (mWh ÷ ~3.8 V).

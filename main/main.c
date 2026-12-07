@@ -13,7 +13,8 @@
 //   5. the developer console (set time/timezone, battery, clock-drift and
 //      power-chip reports, from the PC)
 //   6. the app manager, which shows the watch face
-//   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake
+//   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake,
+//      and rest detection (still for 30 min: check in with the phone less often)
 //   8. automatic light sleep (components/power): the chip sleeps whenever
 //      the screen is off and nothing needs it
 //
@@ -42,6 +43,7 @@
 #include "notifications.h"
 #include "phone_link.h"
 #include "light_sleep.h"
+#include "rest.h"
 #include "pwr_button.h"
 #include "raise.h"
 #include "screen.h"
@@ -60,7 +62,10 @@ static const char *TAG = "plonkwatch";
 // Battery: poll the power chip and post WATCH_EVENT_BATTERY_CHANGED.
 // (The AXP2101's interrupt pin isn't wired to the ESP32, so we must poll.)
 // ---------------------------------------------------------------------------
-#define BATTERY_POLL_PERIOD_MS 5000
+// Every poll wakes the chip. With the screen on you might be looking at the
+// battery, so keep it fresh; with it off, once a minute is plenty.
+#define BATTERY_POLL_SCREEN_ON_MS  5000
+#define BATTERY_POLL_SCREEN_OFF_MS 60000
 
 // The latest stretch on battery: where it started and where it got to. The
 // `power` console command reports it, as the battery measurement for the power
@@ -113,7 +118,7 @@ static void battery_task(void *unused)
             watch_events_post(WATCH_EVENT_BATTERY_CHANGED, &battery, sizeof(battery));
             track_battery_run(&battery);
 
-            // Log only when something you'd notice changes, not every 5 s.
+            // Log only when something you'd notice changes, not every poll.
             if (battery.percent != last_logged.percent || battery.charging != last_logged.charging ||
                 battery.usb_connected != last_logged.usb_connected) {
                 ESP_LOGI(TAG, "Battery %u%% %u mV (%s) | USB %s",
@@ -123,7 +128,7 @@ static void battery_task(void *unused)
                 last_logged = battery;
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(BATTERY_POLL_PERIOD_MS));
+        vTaskDelay(pdMS_TO_TICKS(screen_is_on() ? BATTERY_POLL_SCREEN_ON_MS : BATTERY_POLL_SCREEN_OFF_MS));
     }
 }
 
@@ -296,8 +301,14 @@ void app_main(void)
     const bool pmic_ok = axp2101_init(bsp_i2c_get_handle()) == ESP_OK;
     if (!pmic_ok) {
         ESP_LOGE(TAG, "AXP2101 init failed: no battery readout");
-    } else if (axp2101_set_aldo2(true) != ESP_OK) {
-        ESP_LOGE(TAG, "Could not turn the display rail (ALDO2) on");
+    } else {
+        if (axp2101_set_aldo2(true) != ESP_OK) {
+            ESP_LOGE(TAG, "Could not turn the display rail (ALDO2) on");
+        }
+        // Battery: interrupts nothing reads, and rails that feed nothing, off.
+        if (axp2101_switch_off_unused() != ESP_OK) {
+            ESP_LOGE(TAG, "Could not switch off the power chip's unused rails/interrupts");
+        }
     }
 
     // 3. Display + touch.
@@ -344,6 +355,10 @@ void app_main(void)
     //    sets the screen's brightness, and owns the PWR button from here on.
     if (screen_start() != ESP_OK) {
         ESP_LOGE(TAG, "Screen sleep failed to start: the screen will stay on");
+    }
+    // Rest: still for 30 min = check in with the phone less often (rest.h).
+    if (rest_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Rest detection failed to start");
     }
 
     // 8. Light sleep, last: everything that keeps the chip awake when it must

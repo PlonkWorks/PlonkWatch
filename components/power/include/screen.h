@@ -7,13 +7,16 @@
 // screen off; anywhere else it takes you home. A notification does NOT wake
 // the screen: it buzzes, and you choose whether to look (architecture.md, 6).
 //
-// "Off" cuts AXP2101 ALDO2 after brightness 0, which drops the panel's
-// DSI_PWR_EN. Waking turns the rail back on and re-inits the panel.
-// If that fails on the bench, s_panel_rail_off in screen.c flips to a
-// panel sleep command and the rail stays on. LVGL keeps running either way.
+// "Off": brightness 0, panel sleep-in, then deep standby, then cut AXP2101
+// ALDO2 (the panel's DSI_PWR_EN). Waking turns the rail back on and resets
+// and re-inits the panel. If that fails on the bench, s_panel_rail_off in
+// screen.c flips to sleep-in only, with the rail left on. LVGL keeps running.
 //
-// Power: while the screen is on, the chip runs at full speed and never light
-// sleeps (two power-management locks), so the UI feels as it always did.
+// A screen turned on by a raise is a "glance": it goes off after 5 s, or as
+// soon as the arm goes down again, unless you touch it or press PWR.
+//
+// Power: while the screen is on, the chip never light sleeps, and it runs at
+// full speed only while LVGL is drawing or handling a touch (40 MHz otherwise).
 // While it's off, the chip sleeps between events (light_sleep.h), and with
 // Tap to wake on, the touch chip's INT pin is one of the things that wake it.
 // LVGL reads its time from esp_timer instead of being ticked every 5 ms.
@@ -40,3 +43,7 @@ void screen_wake(void);
 void screen_sleep(void);
 
 bool screen_is_on(void);
+
+// True while the screen is on because of a raise and nobody has touched it
+// (see above). Any task.
+bool screen_is_glance(void);

@@ -8,17 +8,53 @@
 #include "check.h"
 #include "radio_session.h"
 
-static radio_command_t tick(radio_session_t *session, uint32_t now, bool usb, bool connected, bool subscribed)
+static radio_command_t tick_resting(radio_session_t *session, uint32_t now, bool usb, bool connected,
+                                    bool subscribed, bool resting)
 {
     radio_view_t view = {
         .now_ms = now,
         .usb_debug = usb,
         .connected = connected,
         .tx_subscribed = subscribed,
+        .resting = resting,
     };
     radio_command_t command;
     radio_session_tick(session, &view, &command);
     return command;
+}
+
+static radio_command_t tick(radio_session_t *session, uint32_t now, bool usb, bool connected, bool subscribed)
+{
+    return tick_resting(session, now, usb, connected, subscribed, false);
+}
+
+static void test_resting(void)
+{
+    printf("resting: check-ins every 30 min; moving again catches up at once\n");
+    radio_session_t session;
+    radio_session_init(&session);
+    tick(&session, RADIO_BOOT_DELAY_MS, false, false, false);
+    const uint32_t ended = RADIO_BOOT_DELAY_MS + RADIO_SESSION_CAP_MS;
+    tick(&session, ended, false, false, false);   // the boot session hits its cap
+
+    // Resting: the 5-minute mark passes quietly; the deadline is 30 min out.
+    radio_command_t quiet = tick_resting(&session, ended + RADIO_INTERVAL_MS, false, false, false, true);
+    CHECK(!quiet.controller_on);
+    CHECK(quiet.deadline_ms == ended + RADIO_RESTING_INTERVAL_MS);
+
+    // Still resting at 30 min: it checks in.
+    radio_command_t due = tick_resting(&session, ended + RADIO_RESTING_INTERVAL_MS, false, false, false, true);
+    CHECK(due.controller_on);
+
+    // A fresh session: rest for 10 min, then move. 10 min > 5 min, so the
+    // check-in is overdue and starts on that tick.
+    radio_session_init(&session);
+    tick(&session, RADIO_BOOT_DELAY_MS, false, false, false);
+    tick(&session, ended, false, false, false);
+    radio_command_t resting = tick_resting(&session, ended + 10u * 60u * 1000u, false, false, false, true);
+    CHECK(!resting.controller_on);
+    radio_command_t moved = tick_resting(&session, ended + 10u * 60u * 1000u, false, false, false, false);
+    CHECK(moved.controller_on);
 }
 
 static void test_boot_delay(void)
@@ -237,6 +273,7 @@ static void test_buzz_ignored_while_idle(void)
 
 int main(void)
 {
+    test_resting();
     test_boot_delay();
     test_cap_without_subscribe();
     test_quiet_after_subscribe();

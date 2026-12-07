@@ -28,6 +28,9 @@
 // reported once even if the arm wobbles in and out of the looking pose.
 #define RAISE_REPEAT_GAP_MS    1500
 
+// Arm down for this many samples in a row: 3 at 21 Hz ≈ 140 ms.
+#define LOWER_HOLD_SAMPLES     3
+
 void raise_detector_init(raise_detector_t *detector)
 {
     detector->arm_was_down = false;
@@ -68,4 +71,19 @@ bool raise_detector_feed(raise_detector_t *detector, int64_t time_ms, int x_mg, 
         return true;
     }
     return false;
+}
+
+void lower_detector_init(lower_detector_t *detector)
+{
+    detector->down_samples = 0;
+}
+
+bool lower_detector_feed(lower_detector_t *detector, int x_mg)
+{
+    if (x_mg <= RAISE_X_DOWN_MG) {
+        detector->down_samples++;
+    } else {
+        detector->down_samples = 0;
+    }
+    return detector->down_samples >= LOWER_HOLD_SAMPLES;
 }

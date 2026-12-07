@@ -28,6 +28,42 @@ static const gpio_num_t KEEP_DRIVING_IN_SLEEP[] = {
     BSP_LCD_CS,          // GPIO12: display chip-select, high = not selected
 };
 
+// The audio chips' I2S lines. Nothing plays or records yet, so these pins are
+// never set up and would float into the ES8311 / ES7210 inputs (and light
+// sleep disconnects them anyway). A floating CMOS input can draw current.
+// Driving the ESP32's outputs low and pulling the codec's output down saved
+// ~0.3 mA on this board (astronomical-watch, deep sleep, Waveshare issue #6).
+// GPIO45 is a strapping pin, but only at reset; low is its default anyway.
+// If audio is ever added, its I2S driver takes these pins over.
+static const gpio_num_t AUDIO_OUTPUTS_TO_PARK[] = {
+    GPIO_NUM_16,   // I2S MCLK
+    GPIO_NUM_40,   // I2S DSDIN (playback data to the ES8311)
+    GPIO_NUM_41,   // I2S SCLK
+    GPIO_NUM_45,   // I2S LRCK
+};
+#define AUDIO_INPUT_TO_PARK GPIO_NUM_42   // I2S ASDOUT (data from the ES7210)
+
+static esp_err_t park_unused_audio_pins(void)
+{
+    for (size_t i = 0; i < sizeof(AUDIO_OUTPUTS_TO_PARK) / sizeof(AUDIO_OUTPUTS_TO_PARK[0]); i++) {
+        const gpio_num_t pin = AUDIO_OUTPUTS_TO_PARK[i];
+        const gpio_config_t config = {
+            .pin_bit_mask = 1ULL << pin,
+            .mode         = GPIO_MODE_OUTPUT,
+        };
+        ESP_RETURN_ON_ERROR(gpio_config(&config), TAG, "GPIO%d", pin);
+        ESP_RETURN_ON_ERROR(gpio_set_level(pin, 0), TAG, "GPIO%d low", pin);
+        ESP_RETURN_ON_ERROR(gpio_sleep_sel_dis(pin), TAG, "keep GPIO%d in sleep", pin);   // stay low in sleep too
+    }
+    const gpio_config_t input = {
+        .pin_bit_mask = 1ULL << AUDIO_INPUT_TO_PARK,
+        .mode         = GPIO_MODE_INPUT,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+    };
+    ESP_RETURN_ON_ERROR(gpio_config(&input), TAG, "GPIO%d", AUDIO_INPUT_TO_PARK);
+    return gpio_sleep_sel_dis(AUDIO_INPUT_TO_PARK);
+}
+
 // ---------------------------------------------------------------------------
 // Counted interrupts (see light_sleep_add_counted_isr in the header)
 // ---------------------------------------------------------------------------
@@ -186,6 +222,8 @@ esp_err_t light_sleep_start(void)
         ESP_RETURN_ON_ERROR(gpio_sleep_sel_dis(KEEP_DRIVING_IN_SLEEP[i]), TAG, "keep GPIO%d",
                             KEEP_DRIVING_IN_SLEEP[i]);
     }
+
+    ESP_RETURN_ON_ERROR(park_unused_audio_pins(), TAG, "audio pins");
 
     // Let the pins set up with light_sleep_wake_pin() (and screen.c's touch
     // pin) wake the chip.

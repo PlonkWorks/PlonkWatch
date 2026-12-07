@@ -33,9 +33,22 @@ static const char *TAG = "axp2101";
 #define REG_VSYS_LOW           0x3B  // 6.13.2.38 system voltage, bits 7:0
 #define REG_BATTERY_PERCENT    0xA4  // 6.13.2.88 fuel gauge result, 0-100 (read-only)
 #define REG_LDO_ONOFF          0x90  // LDO on/off control 0. Bit 1 is ALDO2
+#define REG_DCDC_ONOFF         0x80  // 6.13.2.68 DCDC enables: bit 0 DCDC1 ... bit 4 DCDC5
+#define REG_LDO_ONOFF_1        0x91  // 6.13.2.76 bit 0 is DLDO2
+#define REG_IRQ_ENABLE_1       0x40  // 6.13.2.46-48 interrupt enables, three registers
+#define REG_IRQ_STATUS_1       0x48  // 6.13.2.49-51 interrupt status, three registers, write 1 to clear
+#define IRQ_REGISTER_COUNT     3
                                      // (X-Powers AXP2101; XPowersLib enableALDO2).
 
 #define ALDO2_ENABLE           (1 << 1)
+
+// Rails that feed nothing on this board (docs/hardware.md section 5, from the
+// schematic): the DCDC2/3/4 pins are unconnected, and BLDO1/2, CPUSLDO and the
+// DLDOs go nowhere. DCDC1 (the ESP32 and everything on VCC3V3) and ALDO1-4
+// are NOT in these masks and are never touched here.
+#define UNUSED_DCDC_MASK       ((1 << 1) | (1 << 2) | (1 << 3))           // DCDC2, DCDC3, DCDC4
+#define UNUSED_LDO0_MASK       ((1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)) // BLDO1, BLDO2, CPUSLDO, DLDO1
+#define UNUSED_LDO1_MASK       (1 << 0)                                    // DLDO2
 
 // REG 00h bits
 #define STATUS1_VBUS_GOOD          (1 << 5)
@@ -242,6 +255,59 @@ esp_err_t axp2101_set_aldo2(bool on)
         }
     }
     xSemaphoreGive(s_lock);
+    return err;
+}
+
+// Clear `mask` in `reg`, keeping every other bit, and read it back.
+// Lock held.
+static esp_err_t clear_bits(uint8_t reg, uint8_t mask)
+{
+    uint8_t value = 0;
+    ESP_RETURN_ON_ERROR(read_register(reg, &value), TAG, "read REG%02X", reg);
+    if ((value & mask) == 0) {
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_ERROR(write_register(reg, value & ~mask), TAG, "write REG%02X", reg);
+    uint8_t check = 0;
+    ESP_RETURN_ON_ERROR(read_register(reg, &check), TAG, "read back REG%02X", reg);
+    ESP_LOGI(TAG, "REG%02X 0x%02X -> 0x%02X", reg, value, check);
+    return (check & mask) == 0 ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t axp2101_switch_off_unused(void)
+{
+    ESP_RETURN_ON_FALSE(s_device != NULL, ESP_ERR_INVALID_STATE, TAG, "call axp2101_init first");
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    esp_err_t err = ESP_OK;
+
+    // 1. Interrupts. The IRQ pin isn't wired to the ESP32, but it has a 10 k
+    //    pull-up to VCC-RTC, and any pending ENABLED interrupt holds it low:
+    //    ~0.33 mA, around the clock (seen with the `pmic` report, 2026-12-07).
+    //    Nothing reads it, so enable none, then clear what's pending.
+    for (uint8_t i = 0; i < IRQ_REGISTER_COUNT && err == ESP_OK; i++) {
+        err = write_register(REG_IRQ_ENABLE_1 + i, 0x00);
+    }
+    for (uint8_t i = 0; i < IRQ_REGISTER_COUNT && err == ESP_OK; i++) {
+        err = write_register(REG_IRQ_STATUS_1 + i, 0xFF);   // write 1 to clear
+    }
+
+    // 2. Rails that feed nothing. Each converter or LDO left on costs its own
+    //    quiescent current (not in the datasheet; small, but for nothing).
+    if (err == ESP_OK) {
+        err = clear_bits(REG_DCDC_ONOFF, UNUSED_DCDC_MASK);
+    }
+    if (err == ESP_OK) {
+        err = clear_bits(REG_LDO_ONOFF, UNUSED_LDO0_MASK);
+    }
+    if (err == ESP_OK) {
+        err = clear_bits(REG_LDO_ONOFF_1, UNUSED_LDO1_MASK);
+    }
+    xSemaphoreGive(s_lock);
+
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "Interrupts off and cleared; unused rails (DCDC2-4, BLDO1/2, CPUSLDO, DLDO1/2) off");
+    }
     return err;
 }
 
