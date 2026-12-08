@@ -11,3 +11,6 @@ factory,  app,  factory,  0x10000,  8M
 storage,  data, littlefs, ,         8M
 # Battery diary (components/power/power_log.c): 256 records of 512 bytes.
 powerlog, data, 0x40,     ,         128K
+# The last crash (panic) dump, for `idf.py coredump-info`. 2026-12-08: the watch
+# panicked on battery with nothing to show for it.
+coredump, data, coredump, ,         256K

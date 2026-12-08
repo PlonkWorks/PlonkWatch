@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "esp_check.h"
+#include "esp_core_dump.h"
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "esp_pm.h"
@@ -419,6 +420,41 @@ static int oldest_first(const void *a, const void *b)
     return (slot_a->sequence > slot_b->sequence) - (slot_a->sequence < slot_b->sequence);
 }
 
+// The last crash, from the core dump partition (partitions.csv), so a panic
+// on battery leaves a trace. Decode the addresses on the PC with
+//   xtensa-esp32s3-elf-addr2line -pfiaC -e build/plonkwatch.elf <addresses>
+// using the SAME build that crashed (or run `idf.py coredump-info`).
+static void print_last_crash(void)
+{
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+    if (esp_core_dump_image_check() != ESP_OK) {
+        printf("powerlog: last crash: none saved\n");
+        return;
+    }
+    char reason[96] = "?";
+    esp_core_dump_get_panic_reason(reason, sizeof(reason));
+    esp_core_dump_summary_t *summary = calloc(1, sizeof(*summary));   // ~300 bytes, off the console's stack
+    if (summary == NULL || esp_core_dump_get_summary(summary) != ESP_OK) {
+        printf("powerlog: last crash: \"%s\" (no summary)\n", reason);
+        free(summary);
+        return;
+    }
+    printf("powerlog: last crash: task \"%s\", \"%s\", PC 0x%08" PRIx32 ", backtrace", summary->exc_task, reason,
+           summary->exc_pc);
+    for (uint32_t i = 0; i < summary->exc_bt_info.depth && i < 16; i++) {
+        printf(" 0x%08" PRIx32, summary->exc_bt_info.bt[i]);
+    }
+    printf("%s, build ", summary->exc_bt_info.corrupted ? " (corrupted)" : "");
+    for (int i = 0; i < 8; i++) {
+        printf("%c", summary->app_elf_sha256[i]);
+    }
+    printf("\n");
+    free(summary);
+#else
+    printf("powerlog: last crash: core dumps are off (CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH)\n");
+#endif
+}
+
 static void print_record(const power_record_t *r)
 {
     printf("powerlog: rec seq=%" PRIu32 " boot=%u reason=%u reset=%u flags=%u pct=%u mv=%u unix=%" PRIu32
@@ -448,6 +484,7 @@ void power_log_print(void)
         printf("powerlog: not running (see the boot log)\npowerlog: end\n");
         return;
     }
+    print_last_crash();
     printf("powerlog: pins");
     for (size_t i = 0; i < LOGGED_PINS; i++) {
         printf("%s%s", i ? "," : " ", light_sleep_counted_pin_name(i));

@@ -100,7 +100,9 @@ def ask_for_log(link: serial.Serial) -> tuple[list[str], list[dict]] | None:
         deadline = time.time() + REPLY_TIMEOUT_SECONDS
         if text == "end":
             return pins, records
-        if text.startswith("pins "):
+        if text.startswith("last crash:"):
+            print(text)
+        elif text.startswith("pins "):
             pins = text.removeprefix("pins ").split(",")
         elif text.startswith("rec "):
             records.append(parse_record(text.removeprefix("rec ")))
@@ -111,7 +113,12 @@ def ask_for_log(link: serial.Serial) -> tuple[list[str], list[dict]] | None:
 
 def parse_record(text: str) -> dict:
     """One "key=value key=value ..." record from power_log.c into a dict."""
-    fields = dict(item.split("=", 1) for item in text.split(" "))
+    # locks= and tasks= come last and their names may hold spaces ("Tmr Svc"),
+    # so split those off before splitting the rest on spaces.
+    head, _, rest = text.partition(" locks=")
+    lock_text, _, task_text = rest.partition(" tasks=")
+    fields = dict(item.split("=", 1) for item in head.split(" "))
+    fields["locks"], fields["tasks"] = lock_text, task_text
     record = {key: int(fields[key]) for key in
               ("seq", "boot", "reason", "reset", "flags", "pct", "mv", "unix", "up_ms", "sleeps", "rejects")}
     record["modes"] = [int(x) for x in fields["modes"].split(",")]

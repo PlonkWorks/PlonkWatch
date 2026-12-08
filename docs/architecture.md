@@ -314,7 +314,16 @@ with color values in it.
       loop shows up), and screen-on/resting flags. Totals are since boot; the PC tool
       subtracts neighbouring records and prints a row per interval and a summary per stretch
       on battery. A boot starts writing at the next flash sector, so a record half-written
-      when the power died is never written over unerased.
+      when the power died is never written over unerased. It also prints the **last crash**
+      from the `coredump` partition (task, panic reason, backtrace addresses; decode them with
+      `xtensa-esp32s3-elf-addr2line -pfiaC -e build/plonkwatch.elf ...` from the same build,
+      or run `idf.py coredump-info`).
+    - **First finding (2026-12-08):** the dev console's `fgets(stdin)` loop spun a whole core at
+      240 MHz whenever no PC was attached, so the chip never light-slept: 35–44 %/h. ESP-IDF
+      6.0.2's stdin for the USB serial port returns an error at once when nothing is listening
+      (`usb_serial_jtag_vfs.c`, "TODO: IDF-14303"). It only blocked properly on a PC, which is
+      why every check on USB looked fine. The console now reads the driver's ring buffer
+      directly (`dev_console.c`). **Never read stdin in a loop on this port.**
 
     The profiling, run-time stats and sleep callbacks cost a little themselves. They're
     **temporary**, for the battery work in epic #5: switch them off in `sdkconfig.defaults`

@@ -113,3 +113,9 @@ CONFIG_BT_CTRL_MODEM_SLEEP=y
 CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
 CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
 CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+
+# Save a crash (panic) dump to the "coredump" partition (partitions.csv), so a
+# panic on battery leaves a backtrace: the `powerlog` command prints a summary,
+# `idf.py coredump-info` the whole thing. The watch panicked four times on
+# 2026-12-08 with nothing saved. Costs nothing until it crashes.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y

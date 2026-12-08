@@ -20,4 +20,5 @@ idf_component_register(
         esp_timer
         esp_pm
         esp_partition
+        espcoredump
 )
