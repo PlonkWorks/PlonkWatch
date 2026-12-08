@@ -111,6 +111,19 @@ void light_sleep_print_interrupt_counts(void)
     }
 }
 
+size_t light_sleep_get_interrupt_counts(uint32_t *counts, size_t max)
+{
+    for (size_t i = 0; i < s_counted_pin_total && i < max; i++) {
+        counts[i] = s_counted_pins[i].interrupts;
+    }
+    return s_counted_pin_total;
+}
+
+const char *light_sleep_counted_pin_name(size_t index)
+{
+    return index < s_counted_pin_total ? s_counted_pins[index].name : "?";
+}
+
 // ---------------------------------------------------------------------------
 // Wake-ups: why the chip woke, and how long it had slept
 // ---------------------------------------------------------------------------
@@ -171,6 +184,18 @@ static esp_err_t IRAM_ATTR count_wake_up(int64_t slept_us, void *unused)
     }
     s_wake_ups[wake_cause()][column]++;
     return ESP_OK;
+}
+
+_Static_assert(WAKE_CAUSE_COUNT == LIGHT_SLEEP_WAKE_CAUSES, "light_sleep.h lists the causes in this order");
+
+void light_sleep_get_wake_totals(uint32_t totals[LIGHT_SLEEP_WAKE_CAUSES])
+{
+    for (size_t cause = 0; cause < WAKE_CAUSE_COUNT; cause++) {
+        totals[cause] = 0;
+        for (size_t column = 0; column < SLEEP_LENGTH_COLUMNS; column++) {
+            totals[cause] += s_wake_ups[cause][column];
+        }
+    }
 }
 
 void light_sleep_print_wake_counts(void)

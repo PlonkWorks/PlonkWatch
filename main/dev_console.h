@@ -27,6 +27,8 @@ typedef struct {
     void (*time_report)(void);
     // `pmic` arrived: print lines starting with "pmic:", ending "pmic: end".
     void (*pmic_report)(void);
+    // `powerlog` arrived: print lines starting with "powerlog:", ending "powerlog: end".
+    void (*powerlog_report)(void);
 } dev_console_callbacks_t;
 
 // Start listening for commands in a background task. `callbacks` must stay

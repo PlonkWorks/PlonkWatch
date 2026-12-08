@@ -43,6 +43,7 @@
 #include "notifications.h"
 #include "phone_link.h"
 #include "light_sleep.h"
+#include "power_log.h"
 #include "rest.h"
 #include "pwr_button.h"
 #include "raise.h"
@@ -265,6 +266,7 @@ static const dev_console_callbacks_t CONSOLE_CALLBACKS = {
     .power_report = console_power_report,
     .time_report  = timekeeping_print_diagnostics,
     .pmic_report  = axp2101_print_registers,
+    .powerlog_report = power_log_print,
 };
 
 // ---------------------------------------------------------------------------
@@ -365,5 +367,9 @@ void app_main(void)
     //    (the screen's power locks, the wake pins) is in place now.
     if (light_sleep_start() != ESP_OK) {
         ESP_LOGE(TAG, "Light sleep failed to start: the battery will drain fast");
+    }
+    // 9. The battery diary in flash (power_log.h): survives a flat battery.
+    if (power_log_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Power log failed to start: `powerlog` will be empty");
     }
 }

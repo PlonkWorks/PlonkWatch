@@ -287,11 +287,10 @@ Other AXP2101 wiring:
   oscillator or keep the 40 MHz crystal running, so the connected-idle current is a real
   unknown (power epic #5).
 - **USB-C:** proper 5.1 kΩ CC pull-downs (sink) and a TVS diode on VBUS.
-- **The battery is probably not 400 mAh.** Others measured this board's stock cell at about
-  100–200 mAh (huseyinkozan, astronomical-watch, against a known load: ~150 mAh; two users in
-  Waveshare issue #6: ~100 mAh from the charge energy). The cell is 28 × 23 × 4 mm, the size of
-  a 160–200 mAh cell. Not measured on our unit (no bench). If true, the 400 mA charge limit is
-  ~2.7C, not ~1C. The firmware still assumes 400 mAh (Aaron, 2026-12-07).
+- **The battery is 400 mAh on our unit** (Aaron confirmed, 2026-12-07), as Waveshare's docs
+  say, so 1 %/h ≈ 4 mA and the 400 mA charge limit is ~1C. Others reported much smaller cells
+  in their boards (huseyinkozan, astronomical-watch: ~150 mAh against a known load; Waveshare
+  issue #6: ~100 mAh), so other batches may differ.
 - **Known fixed drains** (not firmware): R11, the 10 kΩ pull-up on the PWR key's MOSFET, draws
   ~0.33 mA whenever 3.3 V is up. astronomical-watch also found ~0.9 mA of unexplained floor on
   the main board in ESP32 deep sleep (~1.2 mA total).
@@ -573,5 +572,4 @@ coyopedal, cspeer1978 waveshare-watch-rs.
       32 kHz crystal)? Same report. First sight: about 0.2 % fast (section 5).
 - [ ] Which LDO tripped the AXP2101's over-current interrupt (section 5)? (Interrupts are now
       disabled and cleared at boot, so `pmic` can no longer show it.)
-- [ ] What is the stock cell's real capacity (section 5)? Needs a full charge through a USB
-      power meter (mWh ÷ ~3.8 V).
+- [x] What is the stock cell's real capacity (section 5)? → 400 mAh on our unit (Aaron, 2026-12-07)

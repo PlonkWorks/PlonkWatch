@@ -300,7 +300,17 @@ with color values in it.
     - interrupts per wake pin since boot. Interrupt time doesn't show up in the task table
       (it's billed to whatever task was interrupted), so an interrupt storm is only visible here;
     - how often IMU INT1 needed re-arming, and whether it ever stayed high anyway;
-    - the Bluetooth connection's timing (below).
+    - the Bluetooth connection's timing (below);
+    - **the battery diary** (`power_log.c`, the `powerlog` command): everything above is in
+      RAM and is lost when the battery runs flat (it was, 2026-12-07). So every 10 minutes,
+      at every USB plug/unplug, and at each 1 % step below 10 %, the watch writes a 512-byte
+      record to the `powerlog` flash partition (a 256-record ring, about 42 h): battery % and
+      mV, time per power mode, light sleeps and refusals, wake-ups by cause, wake-pin
+      interrupts, the 14 longest-held locks and the 8 busiest tasks, the reset reason (a crash
+      loop shows up), and screen-on/resting flags. Totals are since boot; the PC tool
+      subtracts neighbouring records and prints a row per interval and a summary per stretch
+      on battery. A boot starts writing at the next flash sector, so a record half-written
+      when the power died is never written over unerased.
 
     The profiling, run-time stats and sleep callbacks cost a little themselves. They're
     **temporary**, for the battery work in epic #5: switch them off in `sdkconfig.defaults`
@@ -345,11 +355,12 @@ with color values in it.
     watches for 1.5 s instead of 2.5 s: about 5 times fewer wake-ups per movement, and a
     window 40 % shorter.
 
-    **Battery work, 2026-12-07 (not worn yet):** everything in this section dated 2026-12-07.
-    The research behind it (other watches, this board's current budget) is summarised in
-    hardware.md section 5. Estimated together with the radio-quiet change: about 3.5–5 mA
-    average with normal use, if the cell really is ~150 mAh (hardware.md section 5), about
-    1.5–2 days. The next wear's %/hour is the test.
+    **Battery work, 2026-12-07:** everything in this section dated 2026-12-07. The research
+    behind it (other watches, this board's current budget) is summarised in hardware.md
+    section 5. **First wear (2026-12-07): worse, not better**: 100 % at 11:45 to 6 % at 14:56,
+    about 30 %/h (~120 mA on the 400 mAh cell), then flat. The RAM-only `power` numbers died
+    with the battery, so the cause is unknown; the battery diary (power_log.h) was added to
+    find it. Target: one charge a day, ≤ ~16 mA average.
 
     **Radio quiet (2026-12-06, not worn yet).** Between check-ins the NimBLE controller is
     stopped, so the watch is not connectable and the 40 MHz crystal can drop. A check-in

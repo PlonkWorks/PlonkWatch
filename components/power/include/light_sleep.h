@@ -30,6 +30,9 @@
 // light_sleep.c keeps driving.
 #pragma once
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "esp_err.h"
 #include "driver/gpio.h"
 
@@ -59,3 +62,14 @@ void light_sleep_print_interrupt_counts(void);
 // chip (a timer, a wake pin, Bluetooth), and how long it had slept each time.
 // On the S3 Bluetooth's wake-ups count as "timer" (see light_sleep.c).
 void light_sleep_print_wake_counts(void);
+
+// For power_log.c: wake-up totals since boot, per cause, in the order
+// timer, wake pin, Bluetooth, other.
+#define LIGHT_SLEEP_WAKE_CAUSES 4
+void light_sleep_get_wake_totals(uint32_t totals[LIGHT_SLEEP_WAKE_CAUSES]);
+
+// For power_log.c: interrupts since boot of each counted pin, in the order
+// they were added (PWR, IMU INT1, touch). Fills up to `max` and returns how
+// many pins there are. light_sleep_counted_pin_name(i) names pin i.
+size_t light_sleep_get_interrupt_counts(uint32_t *counts, size_t max);
+const char *light_sleep_counted_pin_name(size_t index);
