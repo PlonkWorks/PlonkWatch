@@ -205,7 +205,11 @@ with color values in it.
     in deep standby (0x4F), then cuts AXP2101 ALDO2 (the panel's `DSI_PWR_EN`): the datasheet's
     power-off order, and the controller (still on VCC3V3) drops to ~3 µA (2026-12-07).
     **"On"** turns that rail back on, resets and re-inits the panel through the BSP (the reset
-    is what leaves deep standby), and sets brightness.
+    is what leaves deep standby), sets brightness 0 at once (the BSP's init table ends at full
+    brightness), redraws the WHOLE screen with `lv_refr_now` while it's dark, then sets the
+    brightness. The panel's frame memory is garbage after deep standby, and LVGL only redraws
+    what changed: without the full redraw, green bars stayed wherever nothing updated, and the
+    garbage flashed at full brightness before the first frame (2026-12-07).
     **Boot** also turns ALDO2 on, before the display starts: an ESP32 reset (crash, watchdog,
     reflash) does not reset the AXP2101, so a reset while the screen was off would otherwise
     boot to a black screen.

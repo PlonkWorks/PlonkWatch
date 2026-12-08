@@ -303,11 +303,22 @@ static void wake(wake_reason_t reason)
         lv_timer_resume(s_timeout_timer);
         if (s_rail_is_off) {
             axp2101_set_aldo2(true);
+            // The BSP's init table ends with display on at FULL brightness
+            // (0x29, then 0x51 = 0xFF), showing whatever is in the panel's
+            // frame memory: garbage after deep standby. Dark again at once.
             bsp_display_reinit_panel();
+            bsp_display_brightness_set(0);
             s_rail_is_off = false;
         } else if (!s_panel_rail_off) {
             bsp_display_panel_on(true);
         }
+        // The panel's picture is gone (rail cut, deep standby), and anything
+        // LVGL drew while it was off (going home) went nowhere. LVGL only
+        // redraws what changed, so without this the old garbage stays on
+        // screen as green bars wherever nothing updates (seen 2026-12-07).
+        // Draw one whole frame now, while it's still dark, then light it.
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(NULL);
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
         // Woken by a tap: the finger is still on the shield, so
         // on_shield_released() drops it. Otherwise drop it now.
