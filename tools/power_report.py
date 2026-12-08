@@ -139,6 +139,10 @@ def lock_delta(start: dict, end: dict, name: str) -> tuple[int, float]:
     """(times taken, seconds held) for one power lock between two records."""
     taken0, held0 = start["locks"].get(name, (0, 0))
     taken1, held1 = end["locks"].get(name, (0, 0))
+    if name not in end["locks"]:
+        return 0, 0.0            # gone (the radio's "bt" lock only exists while it's on)
+    if taken1 < taken0 or held1 < held0:
+        return taken1, held1 / 1000   # deleted and re-created in between: count from 0
     return taken1 - taken0, (held1 - held0) / 1000
 
 

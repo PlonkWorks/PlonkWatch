@@ -324,6 +324,15 @@ with color values in it.
       (`usb_serial_jtag_vfs.c`, "TODO: IDF-14303"). It only blocked properly on a PC, which is
       why every check on USB looked fine. The console now reads the driver's ring buffer
       directly (`dev_console.c`). **Never read stdin in a loop on this port.**
+    - **Second finding (2026-12-08): the radio stop crashed the watch.** Five panics in a day,
+      all reboots. The core dump: `nimble_host` read address 0 in
+      `npl_freertos_callout_is_active` while `radio_task` was in `nimble_port_stop()`. A NimBLE
+      race: once `ble_hs_stop()` marks the host off, a host-timer event already queued runs
+      `ble_hs_timer_exp()`, whose first `ble_hs_timer_sched()` deletes the timer and whose next
+      one asks whether the deleted timer is active. Stopping the radio after every check-in
+      (radio quiet) made it likely. `ble_nus.c` swaps a NULL-safe version of that one check into
+      NimBLE's function table (`npl_funcs`, re-made at every `nimble_port_init()`); NimBLE's own
+      stop and deinit already cope with a deleted timer.
 
     The profiling, run-time stats and sleep callbacks cost a little themselves. They're
     **temporary**, for the battery work in epic #5: switch them off in `sdkconfig.defaults`
