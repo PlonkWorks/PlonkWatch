@@ -38,3 +38,14 @@ else
   patch --forward --batch --directory "$root" -p1 < "$standby_patch"
   echo "BSP deep-standby patch: applied"
 fi
+
+# Patch 3 (on top of 1 and 2): wake in the dark. The init table no longer
+# turns the display on at full brightness, re-init and sleep-out leave the
+# display off, and bsp_display_show() turns it on once a frame is drawn.
+dark_patch="$root/components/board/patches/bsp-panel-dark-wake.patch"
+if grep -q 'bsp_display_show' "$cfile" && grep -q 'bsp_display_show' "$hfile"; then
+  echo "BSP dark-wake patch: already applied"
+else
+  patch --forward --batch --directory "$root" -p1 < "$dark_patch"
+  echo "BSP dark-wake patch: applied"
+fi

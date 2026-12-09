@@ -301,25 +301,27 @@ static void wake(wake_reason_t reason)
         set_touch_wakes_chip(false);
         lv_display_trigger_activity(NULL);   // a full timeout from now
         lv_timer_resume(s_timeout_timer);
+        // Both leave the panel's display OFF (black), whatever its frame
+        // memory holds: random after the rail was off.
         if (s_rail_is_off) {
             axp2101_set_aldo2(true);
-            // The BSP's init table ends with display on at FULL brightness
-            // (0x29, then 0x51 = 0xFF), showing whatever is in the panel's
-            // frame memory: garbage after deep standby. Dark again at once.
             bsp_display_reinit_panel();
-            bsp_display_brightness_set(0);
             s_rail_is_off = false;
         } else if (!s_panel_rail_off) {
-            bsp_display_panel_on(true);
+            bsp_display_panel_on(true);    // sleep-out
         }
         // The panel's picture is gone (rail cut, deep standby), and anything
         // LVGL drew while it was off (going home) went nowhere. LVGL only
         // redraws what changed, so without this the old garbage stays on
         // screen as green bars wherever nothing updates (seen 2026-12-07).
-        // Draw one whole frame now, while it's still dark, then light it.
+        // Draw one whole frame into the panel while its display is off, then
+        // show it. Brightness 0 seems not to be black on this panel: with the
+        // display on, the frame looked like it was being written over
+        // garbage, top to bottom, as a green, later white, wipe (2026-12-08).
         lv_obj_invalidate(lv_screen_active());
         lv_refr_now(NULL);
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
+        bsp_display_show(true);   // waits for the frame's last pixels to reach the panel
         // Woken by a tap: the finger is still on the shield, so
         // on_shield_released() drops it. Otherwise drop it now.
         if (reason != WAKE_BY_TAP && s_wake_shield != NULL) {
@@ -348,7 +350,7 @@ void screen_sleep(void)
         add_wake_shield();
         s_glance = false;
         bsp_display_brightness_set(SCREEN_OFF_BRIGHTNESS_PERCENT);
-        bsp_display_panel_on(false);      // sleep-in (0x10)
+        bsp_display_panel_on(false);      // display off (0x28), sleep-in (0x10)
         if (s_panel_rail_off) {
             vTaskDelay(pdMS_TO_TICKS(PANEL_SLEEP_IN_SETTLE_MS));
             bsp_display_panel_deep_standby();
