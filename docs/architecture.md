@@ -201,8 +201,15 @@ with color values in it.
   off ──(PWR; a wrist raise if "Raise to wake" is on; a tap if "Tap to wake" is on)──▶ on, showing the time
   ```
   - **PWR while on:** on the watch face → screen off; anywhere else → home.
-  - **"Off"** sets panel brightness to 0, then cuts AXP2101 ALDO2 (the panel's `DSI_PWR_EN`).
-    **"On"** turns that rail back on, re-inits the panel through the BSP, and sets brightness.
+  - **"Off"** sets panel brightness to 0, sends the panel to sleep (0x10), waits 120 ms, puts it
+    in deep standby (0x4F), then cuts AXP2101 ALDO2 (the panel's `DSI_PWR_EN`): the datasheet's
+    power-off order, and the controller (still on VCC3V3) drops to ~3 µA (2026-12-07).
+    **"On"** turns that rail back on, resets and re-inits the panel through the BSP (the reset
+    is what leaves deep standby), sets brightness 0 at once (the BSP's init table ends at full
+    brightness), redraws the WHOLE screen with `lv_refr_now` while it's dark, then sets the
+    brightness. The panel's frame memory is garbage after deep standby, and LVGL only redraws
+    what changed: without the full redraw, green bars stayed wherever nothing updated, and the
+    garbage flashed at full brightness before the first frame (2026-12-07).
     **Boot** also turns ALDO2 on, before the display starts: an ESP32 reset (crash, watchdog,
     reflash) does not reset the AXP2101, so a reset while the screen was off would otherwise
     boot to a black screen.
@@ -213,6 +220,12 @@ with color values in it.
     stays true. The sleep-in fallback in `screen.c` was not needed (`docs/hardware.md`
     section 4). How much current that rail saves is not measured yet. Brightness 0 alone was
     verified totally dark on the CO5300 (2026-11-13).
+  - **Glance** (2026-12-07): a screen turned on by a raise goes off after **5 s** (or the
+    Screen timeout setting, if shorter), or as soon as the arm goes **down** again: after a
+    movement, raise.c streams for up to 1.5 s and `lower_detector` (raise_detector.h) looks
+    for x ≤ 100 mg for 3 samples in a row. A touch or a PWR press ends the glance, and the
+    normal timeout applies. Tested on the recording: all 8 recorded raises were followed by a
+    detected lowering (`test/host/test_raise.c`).
   - **Wake shield:** while off, an invisible object on LVGL's top layer covers the screen, so
     the waking tap (or a sleeve brush) can't press anything underneath. Verified: a wake tap
     has no other effect.
@@ -228,7 +241,7 @@ with color values in it.
      │  movement > 100 mg → INT1 → GPIO21
      │  (ignored if the screen is already on, or "Raise to wake" is off)
      ▼
-  stream at 21 Hz for up to 2.5 s, feeding each sample to raise_detector
+  stream at 21 Hz for up to 1.5 s, feeding each sample to raise_detector
      │  a raise → WRIST_RAISED → screen.c turns the screen on
      ▼
   back to wake-on-motion
@@ -253,11 +266,12 @@ with color values in it.
 
   | State | CPU | Light sleep | Who decides |
   |---|---|---|---|
-  | Screen on | 240 MHz | never | `screen.c` holds two power locks, so the UI feels as before |
+  | Screen on | 240 MHz while LVGL draws or handles a touch, then 40 MHz after 300 ms idle | never | `screen.c`: a no-sleep lock while on, a full-speed lock only while busy (2026-12-07) |
   | Screen off | 40 MHz when awake | between events | ESP-IDF |
   | USB to a PC | as above | never | `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION`: logs and flashing keep working |
 
-  - **What wakes it while the screen is off:** the battery poll (5 s), a phone check-in when
+  - **What wakes it while the screen is off:** the battery poll (60 s; 5 s while the screen
+    is on), a phone check-in when
     one is due, and three **level-triggered** wake pins: PWR (GPIO10, `pwr_button.c`), IMU
     INT1 (GPIO21, `raise.c`) and touch INT (GPIO38, `screen.c`, only with Tap to wake on).
     The watch face's 1 Hz timer is paused while the screen is off, so it is not a wake source
@@ -290,7 +304,50 @@ with color values in it.
     - interrupts per wake pin since boot. Interrupt time doesn't show up in the task table
       (it's billed to whatever task was interrupted), so an interrupt storm is only visible here;
     - how often IMU INT1 needed re-arming, and whether it ever stayed high anyway;
-    - the Bluetooth connection's timing (below).
+    - the Bluetooth connection's timing (below);
+    - **the battery diary** (`power_log.c`, the `powerlog` command): everything above is in
+      RAM and is lost when the battery runs flat (it was, 2026-12-07). So every 10 minutes,
+      at every USB plug/unplug, and at each 1 % step below 10 %, the watch writes a 512-byte
+      record to the `powerlog` flash partition (a 256-record ring, about 42 h): battery % and
+      mV, time per power mode, light sleeps and refusals, wake-ups by cause, wake-pin
+      interrupts, the 14 longest-held locks and the 8 busiest tasks, the reset reason (a crash
+      loop shows up), and screen-on/resting flags. Totals are since boot; the PC tool
+      subtracts neighbouring records and prints a row per interval and a summary per stretch
+      on battery. A boot carries on in the slot after the newest record if it's still blank,
+      and otherwise starts at the next flash sector, so a record half-written when the power
+      died is never written over unerased. It also prints the **last crash** from the
+      `coredump` partition (task, panic reason, backtrace addresses), or run
+      `idf.py coredump-info`.
+    - **Every crash goes in the diary.** The flash holds one core dump and each crash
+      overwrites it (2026-12-08: 13 crashes on one wear, only the last left). So the boot record
+      after a crash (panic or watchdog) copies the crashed task (8 characters) and three
+      backtrace frames from the dump; after an `abort()` they start at its caller. The PC tool
+      names them with addr2line and `build/plonkwatch.elf` (right only if the watch runs that
+      build). The dev console's `crash` command aborts on purpose to test this. The
+      `coredump` partition **must sit below 16 MB**: the watch maps it to read it, and only
+      the first 16 MB of flash can be mapped (24-bit addresses); at 0x1030000 every read failed.
+    - **Third finding (2026-12-08): a crash could set off more crashes.** A crash restart
+      resets only the CPUs. The GPIO block keeps its settings, and the IMU and touch chips keep
+      their interrupt lines asserted. A pin we'd left as a level wake interrupt (IMU INT1 held
+      high, touch held low) was still enabled at the next boot, and when the BSP installed the
+      GPIO interrupt service it fired forever with no handler: interrupt watchdog, reboot,
+      again. `app_main()` now disables every GPIO interrupt first; each driver enables its own
+      again when it sets its pin up.
+    - **First finding (2026-12-08):** the dev console's `fgets(stdin)` loop spun a whole core at
+      240 MHz whenever no PC was attached, so the chip never light-slept: 35–44 %/h. ESP-IDF
+      6.0.2's stdin for the USB serial port returns an error at once when nothing is listening
+      (`usb_serial_jtag_vfs.c`, "TODO: IDF-14303"). It only blocked properly on a PC, which is
+      why every check on USB looked fine. The console now reads the driver's ring buffer
+      directly (`dev_console.c`). **Never read stdin in a loop on this port.**
+    - **Second finding (2026-12-08): the radio stop crashed the watch.** Five panics in a day,
+      all reboots. The core dump: `nimble_host` read address 0 in
+      `npl_freertos_callout_is_active` while `radio_task` was in `nimble_port_stop()`. A NimBLE
+      race: once `ble_hs_stop()` marks the host off, a host-timer event already queued runs
+      `ble_hs_timer_exp()`, whose first `ble_hs_timer_sched()` deletes the timer and whose next
+      one asks whether the deleted timer is active. Stopping the radio after every check-in
+      (radio quiet) made it likely. `ble_nus.c` swaps a NULL-safe version of that one check into
+      NimBLE's function table (`npl_funcs`, re-made at every `nimble_port_init()`); NimBLE's own
+      stop and deinit already cope with a deleted timer.
 
     The profiling, run-time stats and sleep callbacks cost a little themselves. They're
     **temporary**, for the battery work in epic #5: switch them off in `sdkconfig.defaults`
@@ -330,8 +387,17 @@ with color values in it.
     5–20 ms sleep: raise-to-wake's polling.** After every movement `raise.c` reads the IMU
     every 10 ms for up to 2.5 s, but the IMU only makes a sample every ~48 ms, so most reads
     find nothing new. Everything else (Bluetooth, the 1 s tick, the battery poll, the wake
-    pins) adds up to only about 1.3 wake-ups a second. Raise polling is the next step if a
-    later wear shows it still dominating once the radio is off.
+    pins) adds up to only about 1.3 wake-ups a second. **Done 2026-12-07:** raise.c now sleeps
+    until the IMU's next sample is due (~48 ms) and reads it once, instead of every 10 ms, and
+    watches for 1.5 s instead of 2.5 s: about 5 times fewer wake-ups per movement, and a
+    window 40 % shorter.
+
+    **Battery work, 2026-12-07:** everything in this section dated 2026-12-07. The research
+    behind it (other watches, this board's current budget) is summarised in hardware.md
+    section 5. **First wear (2026-12-07): worse, not better**: 100 % at 11:45 to 6 % at 14:56,
+    about 30 %/h (~120 mA on the 400 mAh cell), then flat. The RAM-only `power` numbers died
+    with the battery, so the cause is unknown; the battery diary (power_log.h) was added to
+    find it. Target: one charge a day, ≤ ~16 mA average.
 
     **Radio quiet (2026-12-06, not worn yet).** Between check-ins the NimBLE controller is
     stopped, so the watch is not connectable and the 40 MHz crystal can drop. A check-in
@@ -343,9 +409,20 @@ with color values in it.
     disconnected while the controller is stopped. One buzz per session, and only for a
     notification id that was not already stored. The wear's %/hour is not in yet. The row to
     beat is still **13.8 %/hour**.
-- **Deep sleep = power-saver fallback**, only when the phone has been gone a long time. From
-  deep sleep only **PWR (GPIO10)** and the **IMU (GPIO21)** can wake the watch, because the S3's
-  deep-sleep wake pins are GPIO0–21 (verified; see hardware.md section 5).
+- **Rest** (`components/power/rest.c`, 2026-12-07): no movement for **30 min** (off the wrist,
+  or asleep) posts `WATCH_EVENT_REST_CHANGED`, and phone check-ins go from every 5 to every
+  **30 minutes**. The first movement or screen-on ends it, and a check-in that is overdue by
+  the 5-minute rule starts at once. The chip stays in light sleep throughout, so PWR, raise and
+  tap work as usual.
+- **ESP32 deep sleep: not used** (decided 2026-12-07). After the changes above, the chip's
+  light-sleep floor is ~0.4 mA (0.24 mA + 0.14 mA for the PSRAM, datasheet table 5-10), so deep
+  sleep (~0.01 mA chip) would save about 0.4 mA while resting, ~2 % of the battery a night,
+  minus a full boot (~0.4 s at up to 50 mA) at every wake. Against that: the notification store
+  (~31 KB) is in RAM and RTC memory holds 16 KB, so deep sleep would lose your notifications
+  or write them to flash at every rest; touch can't wake it (GPIO38 isn't an RTC pin); and
+  the first raise after a wake is missed while it boots. From deep sleep only **PWR (GPIO10)**
+  and the **IMU (GPIO21)** can wake the watch (hardware.md section 5). Revisit if the floor is
+  ever measured to be much higher than this.
 - **Biggest unknown:** how much current the watch draws idle while BLE stays connected. The
   schematic confirms **no 32.768 kHz crystal on the ESP32**, so BLE light sleep keeps the
   40 MHz crystal on (above). It's measured in Phase 1 (epic #5) before the battery target is
@@ -359,7 +436,17 @@ with color values in it.
 - **Rail switching** (from the schematic's rail map, hardware.md section 5): ALDO1 = audio,
   ALDO2 = display power-enable, ALDO3 = motor, ALDO4 = apparently unused. Screen off cuts
   ALDO2, and the panel came back cleanly on the glass (hardware.md section 4). The current
-  that saves is not measured. The other rails stay as the chip left them.
+  that saves is not measured. Boot switches off the outputs that feed nothing (DCDC2–4,
+  BLDO1/2, CPUSLDO, DLDO1/2) and every AXP2101 interrupt, whose pending flags held the IRQ
+  pull-up low (~0.33 mA). ALDO1, ALDO3 and ALDO4 stay as the chip left them.
+- **Unused audio pins are parked** (`light_sleep.c`, 2026-12-07): the I²S lines (GPIO16, 40,
+  41, 45) are driven low and GPIO42 is pulled down, in light sleep too, instead of floating
+  into the codecs (~0.3 mA on this board, measured by astronomical-watch in deep sleep).
+- **Faster to sleep** (`sdkconfig.defaults`, 2026-12-07): `CONFIG_PM_SLP_IRAM_OPT` and
+  `CONFIG_PM_RTOS_IDLE_OPT` put the sleep code in IRAM, so the chip may light-sleep for any idle
+  gap of **3 ms** or more (it was 8 ms: shorter gaps were spent awake at 40 MHz).
+  `CONFIG_ESP_PHY_MAC_BB_PD` powers the radio's MAC and baseband down in light sleep during a
+  phone session.
 - **Power-chip events must be polled:** the AXP2101's IRQ pin isn't wired to the ESP32.
   Short PWR presses are visible directly on GPIO10 (`components/power/pwr_button.c`).
 

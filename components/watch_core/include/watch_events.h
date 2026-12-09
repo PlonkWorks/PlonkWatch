@@ -29,6 +29,8 @@ typedef enum {
     WATCH_EVENT_WRIST_RAISED,           // you lifted your wrist to look (components/power/raise.c). No data.
     WATCH_EVENT_PWR_BUTTON_PRESSED,     // a short press of the PWR button. No data.
     WATCH_EVENT_SETTINGS_CHANGED,       // a setting changed (settings.h): re-read what you show. No data.
+    WATCH_EVENT_WRIST_LOWERED,          // after a raise woke the screen, the arm went down again (raise.c). No data.
+    WATCH_EVENT_REST_CHANGED,           // the watch started or stopped resting (components/power/rest.c). data: bool, true = resting
 } watch_event_id_t;
 
 // Data for WATCH_EVENT_BATTERY_CHANGED.

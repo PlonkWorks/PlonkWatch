@@ -1,0 +1,38 @@
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
+@@ -506,6 +506,20 @@
+     return esp_lcd_panel_disp_on_off(panel_handle, true);
+ }
+ 
++esp_err_t bsp_display_panel_deep_standby(void)
++{
++    if (io_handle == NULL) {
++        return ESP_ERR_INVALID_STATE;
++    }
++    // panel deep standby 0x4F, DSTB = 1 (CO5300 datasheet 7.5.37). Only a
++    // RESX low pulse of 3 ms or more leaves it: bsp_display_reinit_panel().
++    uint32_t lcd_cmd = 0x4F;
++    lcd_cmd <<= 8;
++    lcd_cmd |= 0x02u << 24;
++    const uint8_t enter = 0x01;
++    return esp_lcd_panel_io_tx_param(io_handle, lcd_cmd, &enter, 1);
++}
++
+ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t *ret_touch)
+ {
+     /* Initilize I2C */
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
+@@ -119,6 +119,12 @@
+  */
+ esp_err_t bsp_display_reinit_panel(void);
+ 
++/**
++ * Deep standby (0x4F): about 3 uA instead of ~135 uA in sleep-in. Send it
++ * after sleep-in. Only bsp_display_reinit_panel() (a hardware reset) wakes it.
++ */
++esp_err_t bsp_display_panel_deep_standby(void);
++
+ #ifdef __cplusplus
+ }
+ #endif

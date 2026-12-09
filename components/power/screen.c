@@ -13,6 +13,7 @@
 #include "app_manager.h"
 #include "axp2101.h"
 #include "light_sleep.h"
+#include "rest.h"
 #include "settings.h"
 #include "watch_events.h"
 #include "watch_ui.h"
@@ -34,6 +35,27 @@ static bool s_rail_is_off;
 // How often to check whether the timeout has passed. Small enough that the
 // screen goes off within a quarter-second of the setting.
 #define TIMEOUT_CHECK_PERIOD_MS 250
+
+// A "glance": the screen came on because you raised your wrist, and you
+// haven't touched it. Most looks at a watch are a few seconds long (studies:
+// ~4 s), so a glance goes off after this many seconds (or the Screen timeout
+// setting, if that's shorter), or as soon as the arm goes down again
+// (raise.c). Touching it makes it a normal screen-on with the full timeout.
+#define GLANCE_TIMEOUT_S 5
+
+// Panel shutdown (CO5300 datasheet 5.6.3): sleep-in, then wait at least 5
+// frames (83 ms at 60 Hz) before cutting its supply. Then deep standby (7.5.37),
+// so the controller, which stays on VCC3V3, draws ~3 uA instead of ~135 uA.
+// Waking resets the panel, which is the only way out of deep standby.
+#define PANEL_SLEEP_IN_SETTLE_MS 120
+
+// CPU speed while the screen is on: full speed (240 MHz) only while LVGL is
+// busy, i.e. drawing or handling a touch, then back down to 40 MHz once it's
+// been idle this long. A watch face sitting there needs almost no CPU: until
+// 2026-12-07 it was held at 240 MHz the whole time the screen was on.
+// (240 MHz finishes a frame using less energy than 160 MHz would: ESP32-S3
+// datasheet table 5-9, ~0.45 vs ~0.5 mA per MHz flat out. So: fast, then idle.)
+#define BOOST_HOLD_MS 300
 
 // The touch chip's INT pin: low while it has a touch to report.
 #define TOUCH_INT_GPIO            BSP_LCD_TOUCH_INT
@@ -64,10 +86,16 @@ static lv_timer_t *s_timeout_timer;  // paused while the screen is off
 static esp_event_handler_instance_t s_pwr_button_subscription;
 static esp_event_handler_instance_t s_wrist_raised_subscription;
 
-// While the screen is on, these keep the chip at full speed and out of light
-// sleep, so the UI feels exactly as it did before power management.
-static esp_pm_lock_handle_t s_full_speed_lock;
+// While the screen is on, the chip stays out of light sleep (touch must be
+// read at once, and LVGL's timers run). Full speed only while LVGL is busy.
+static esp_pm_lock_handle_t s_boost_lock;
 static esp_pm_lock_handle_t s_no_sleep_lock;
+static bool s_boosted;              // holding s_boost_lock (lock held)
+static uint32_t s_boost_last_ms;    // LVGL's clock, last time it was busy (lock held)
+
+// See GLANCE_TIMEOUT_S. Read by raise.c's task, written with the lock held.
+static volatile bool s_glance;
+static esp_event_handler_instance_t s_wrist_lowered_subscription;
 
 // True while the screen is off with Tap to wake on: touch then wakes the chip
 // from light sleep (see "Touch" below). Read by an interrupt handler.
@@ -80,15 +108,55 @@ static TaskHandle_t s_touch_rearm_task;
 
 static void stay_awake(bool awake)
 {
-    if (s_full_speed_lock == NULL) {
+    if (s_no_sleep_lock == NULL) {
         return;   // power management is off (see create_power_locks)
     }
     if (awake) {
-        esp_pm_lock_acquire(s_full_speed_lock);
         esp_pm_lock_acquire(s_no_sleep_lock);
     } else {
         esp_pm_lock_release(s_no_sleep_lock);
-        esp_pm_lock_release(s_full_speed_lock);
+    }
+}
+
+// LVGL is about to do work: full speed now, and for BOOST_HOLD_MS after.
+// Lock held (LVGL task, or a caller holding watch_ui_lock).
+static void boost(void)
+{
+    s_boost_last_ms = lv_tick_get();
+    if (!s_boosted && s_boost_lock != NULL) {
+        esp_pm_lock_acquire(s_boost_lock);
+        s_boosted = true;
+    }
+}
+
+// Lock held.
+static void end_boost(void)
+{
+    if (s_boosted) {
+        esp_pm_lock_release(s_boost_lock);
+        s_boosted = false;
+    }
+}
+
+// LVGL only runs a refresh when something changed (lv_refr.c pauses its timer
+// otherwise), so this is "about to draw".
+// Only while the screen is on: the boost is released by on_timeout_check,
+// which is paused while it's off, so a boost taken then (going home, a
+// notification updating the face) would hold 240 MHz and block light sleep.
+static void on_refresh_start(lv_event_t *event)
+{
+    if (s_on) {
+        boost();
+    }
+}
+
+// Runs in the LVGL task before the touched widget hears about the press.
+// While off, a press lands on the wake shield, and wake() boosts if it wakes.
+static void on_touch_pressed(lv_event_t *event)
+{
+    if (s_on) {
+        boost();
+        s_glance = false;   // you're using it: the full timeout applies now
     }
 }
 
@@ -226,17 +294,31 @@ static void wake(wake_reason_t reason)
     }
     if (!s_on) {
         s_on = true;
-        stay_awake(true);                    // full speed for the UI, no light sleep
+        stay_awake(true);                    // no light sleep while it's on
+        boost();                             // the panel re-init and first frame
+        s_glance = (reason == WAKE_BY_RAISE);
+        rest_note_activity();
         set_touch_wakes_chip(false);
         lv_display_trigger_activity(NULL);   // a full timeout from now
         lv_timer_resume(s_timeout_timer);
         if (s_rail_is_off) {
             axp2101_set_aldo2(true);
+            // The BSP's init table ends with display on at FULL brightness
+            // (0x29, then 0x51 = 0xFF), showing whatever is in the panel's
+            // frame memory: garbage after deep standby. Dark again at once.
             bsp_display_reinit_panel();
+            bsp_display_brightness_set(0);
             s_rail_is_off = false;
         } else if (!s_panel_rail_off) {
             bsp_display_panel_on(true);
         }
+        // The panel's picture is gone (rail cut, deep standby), and anything
+        // LVGL drew while it was off (going home) went nowhere. LVGL only
+        // redraws what changed, so without this the old garbage stays on
+        // screen as green bars wherever nothing updates (seen 2026-12-07).
+        // Draw one whole frame now, while it's still dark, then light it.
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(NULL);
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
         // Woken by a tap: the finger is still on the shield, so
         // on_shield_released() drops it. Otherwise drop it now.
@@ -264,15 +346,18 @@ void screen_sleep(void)
         s_on = false;
         app_manager_go_home();            // so waking always shows the time
         add_wake_shield();
+        s_glance = false;
         bsp_display_brightness_set(SCREEN_OFF_BRIGHTNESS_PERCENT);
+        bsp_display_panel_on(false);      // sleep-in (0x10)
         if (s_panel_rail_off) {
+            vTaskDelay(pdMS_TO_TICKS(PANEL_SLEEP_IN_SETTLE_MS));
+            bsp_display_panel_deep_standby();
             axp2101_set_aldo2(false);
             s_rail_is_off = true;
-        } else {
-            bsp_display_panel_on(false);
         }
         lv_timer_pause(s_timeout_timer);  // nothing to time out while off
         set_touch_wakes_chip(settings_tap_to_wake());
+        end_boost();
         stay_awake(false);                // the chip may sleep between events now
         ESP_LOGI(TAG, "Off");
         watch_events_post(WATCH_EVENT_SCREEN_OFF, NULL, 0);
@@ -285,6 +370,11 @@ bool screen_is_on(void)
     return s_on;
 }
 
+bool screen_is_glance(void)
+{
+    return s_glance;
+}
+
 // ---------------------------------------------------------------------------
 // What turns it on and off
 // ---------------------------------------------------------------------------
@@ -294,8 +384,24 @@ bool screen_is_on(void)
 // since the last touch.)
 static void on_timeout_check(lv_timer_t *timer)
 {
-    const uint32_t timeout_ms = settings_screen_timeout_s() * 1000U;
-    if (s_on && lv_display_get_inactive_time(NULL) >= timeout_ms) {
+    uint32_t timeout_s = settings_screen_timeout_s();
+    if (s_glance && timeout_s > GLANCE_TIMEOUT_S) {
+        timeout_s = GLANCE_TIMEOUT_S;
+    }
+    if (s_on && lv_display_get_inactive_time(NULL) >= timeout_s * 1000U) {
+        screen_sleep();
+        return;
+    }
+    // Nothing drawn or touched for a moment: back down to 40 MHz.
+    if (s_boosted && lv_tick_elaps(s_boost_last_ms) >= BOOST_HOLD_MS) {
+        end_boost();
+    }
+}
+
+// Runs in the event loop task: after a raise, the arm went down again.
+static void on_wrist_lowered(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (s_glance) {
         screen_sleep();
     }
 }
@@ -311,6 +417,7 @@ static void on_wrist_raised(void *arg, esp_event_base_t base, int32_t id, void *
 // Runs in the event loop task on a short PWR press.
 static void on_pwr_button(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
+    s_glance = false;   // a button press means you're using it
     if (!screen_is_on()) {
         screen_wake();
     } else if (app_manager_is_home()) {
@@ -325,15 +432,27 @@ static void on_pwr_button(void *arg, esp_event_base_t base, int32_t id, void *da
     }
 }
 
-// The two power locks that keep the chip awake while the screen is on. With
-// power management off in the build there's nothing to lock: carry on.
+// The power locks: no light sleep while the screen is on, and full speed
+// while LVGL is busy. With power management off in the build there's
+// nothing to lock: carry on.
 static void create_power_locks(void)
 {
-    if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "screen_on", &s_full_speed_lock) != ESP_OK ||
+    if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "screen_busy", &s_boost_lock) != ESP_OK ||
         esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "screen_on", &s_no_sleep_lock) != ESP_OK) {
         ESP_LOGW(TAG, "No power locks (is CONFIG_PM_ENABLE off?): the chip won't sleep");
-        s_full_speed_lock = NULL;
+        s_boost_lock = NULL;
         s_no_sleep_lock = NULL;
+    }
+}
+
+// Lock held. Hook LVGL's "about to draw" and "touched" moments for boost().
+static void watch_for_busy_lvgl(void)
+{
+    lv_display_add_event_cb(lv_display_get_default(), on_refresh_start, LV_EVENT_REFR_START, NULL);
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
+            lv_indev_add_event_cb(indev, on_touch_pressed, LV_EVENT_PRESSED, NULL);
+        }
     }
 }
 
@@ -346,6 +465,8 @@ esp_err_t screen_start(void)
         return ESP_FAIL;
     }
     use_esp_timer_as_lvgl_clock();
+    watch_for_busy_lvgl();
+    boost();
     bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
     lv_display_trigger_activity(NULL);
     s_timeout_timer = lv_timer_create(on_timeout_check, TIMEOUT_CHECK_PERIOD_MS, NULL);
@@ -354,5 +475,7 @@ esp_err_t screen_start(void)
     ESP_RETURN_ON_ERROR(take_over_touch_interrupt(), TAG, "touch interrupt");
     ESP_RETURN_ON_ERROR(watch_events_subscribe(WATCH_EVENT_WRIST_RAISED, on_wrist_raised, NULL,
                                                &s_wrist_raised_subscription), TAG, "raise events");
+    ESP_RETURN_ON_ERROR(watch_events_subscribe(WATCH_EVENT_WRIST_LOWERED, on_wrist_lowered, NULL,
+                                               &s_wrist_lowered_subscription), TAG, "lower events");
     return watch_events_subscribe(WATCH_EVENT_PWR_BUTTON_PRESSED, on_pwr_button, NULL, &s_pwr_button_subscription);
 }

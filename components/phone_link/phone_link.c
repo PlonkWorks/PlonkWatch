@@ -40,6 +40,10 @@ static gb_message_t s_message;
 static char s_subject_and_body[GB_SUBJECT_SIZE + GB_BODY_SIZE];
 static esp_event_handler_instance_t s_battery_subscription;
 static esp_event_handler_instance_t s_notification_removed_subscription;
+static esp_event_handler_instance_t s_rest_subscription;
+// The watch hasn't moved for a while (WATCH_EVENT_REST_CHANGED): check in
+// every 30 minutes instead of 5.
+static volatile bool s_resting;
 
 // The session machine is only touched while s_lock is held. The radio task
 // is the one that starts and stops NimBLE, because stopping from the NimBLE
@@ -64,7 +68,8 @@ static void radio_kick(void)
 }
 
 // What we last told the phone about the battery. Radio time costs battery, so
-// we only send when something changed (the battery service posts every 5 s).
+// we only send when something changed (the battery service posts every 5 s
+// while the screen is on, every 60 s while it's off).
 #define NOTHING_SENT_YET 0xFF
 static uint8_t s_sent_percent = NOTHING_SENT_YET;
 static bool s_sent_charging;
@@ -114,6 +119,15 @@ static void on_notification_removed(void *arg, esp_event_base_t base, int32_t id
     xSemaphoreTake(s_lock, portMAX_DELAY);
     radio_session_dismiss(&s_session, removed->id);
     xSemaphoreGive(s_lock);
+    radio_kick();
+}
+
+// Runs in the event loop task when the watch starts or stops resting. Re-tick,
+// so a check-in that became overdue (moving again) starts now, and a resting
+// watch's next deadline moves out.
+static void on_rest_changed(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    s_resting = *(const bool *)data;
     radio_kick();
 }
 
@@ -293,6 +307,7 @@ static void radio_task(void *unused)
             .usb_debug = usb_serial_jtag_is_connected(),
             .connected = ble_nus_is_connected(),
             .tx_subscribed = ble_nus_tx_subscribed(),
+            .resting = s_resting,
         };
         radio_command_t command;
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -354,6 +369,7 @@ esp_err_t phone_link_start(void)
     watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery_changed, NULL, &s_battery_subscription);
     watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_notification_removed, NULL,
                            &s_notification_removed_subscription);
+    watch_events_subscribe(WATCH_EVENT_REST_CHANGED, on_rest_changed, NULL, &s_rest_subscription);
 
     // Below the NimBLE host task. nimble_port_stop waits for the host, so
     // this task must not outrank it.

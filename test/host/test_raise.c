@@ -4,6 +4,7 @@
 //
 //   make -C test/host        (builds and runs; exit code 0 = all passed)
 
+#include <stdbool.h>
 #include <stdio.h>
 
 #include "check.h"
@@ -111,10 +112,59 @@ static void test_edge_cases(void)
     CHECK(fired == 2);
 }
 
+// Replay like the watch does: after a raise turns the screen on, watch for
+// the arm going down again. Returns how many times it did.
+static int count_lowerings_after_raises(const recorded_sample_t *samples, size_t count)
+{
+    raise_detector_t raise;
+    lower_detector_t lower;
+    raise_detector_init(&raise);
+    bool screen_on = false;
+    int lowerings = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (raise_detector_feed(&raise, samples[i].ms, samples[i].x, samples[i].y, samples[i].z)) {
+            screen_on = true;
+            lower_detector_init(&lower);
+        } else if (screen_on && lower_detector_feed(&lower, samples[i].x)) {
+            screen_on = false;
+            lowerings++;
+        }
+    }
+    return lowerings;
+}
+
+static void test_lowering(void)
+{
+    printf("lowering: the arm going down after a raise turns the screen off\n");
+
+    // Each of the 8 recorded raises ends with the arm lowered again.
+    const int lowerings = count_lowerings_after_raises(RAISES, COUNT_OF(RAISES));
+    printf("  RAISES: %d lowerings detected (8 performed)\n", lowerings);
+    CHECK(lowerings >= 8);
+
+    // Held in the looking pose: never "lowered", however long.
+    lower_detector_t lower;
+    lower_detector_init(&lower);
+    bool fired = false;
+    for (int i = 0; i < 200; i++) {
+        fired |= lower_detector_feed(&lower, 600);
+    }
+    CHECK(!fired);
+
+    // A single dip (a wobble) doesn't count; three samples in a row do.
+    lower_detector_init(&lower);
+    CHECK(!lower_detector_feed(&lower, 50));
+    CHECK(!lower_detector_feed(&lower, 600));
+    CHECK(!lower_detector_feed(&lower, 50));
+    CHECK(!lower_detector_feed(&lower, 50));
+    CHECK(lower_detector_feed(&lower, 50));
+}
+
 int main(void)
 {
     test_recordings();
     test_edge_cases();
+    test_lowering();
 
     printf("\n%d checks, %d failed\n", s_checks, s_failures);
     return s_failures == 0 ? 0 : 1;

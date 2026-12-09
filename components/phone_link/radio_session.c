@@ -100,6 +100,17 @@ static uint32_t earlier(uint32_t a, uint32_t b)
     return a < b ? a : b;
 }
 
+// When the next check-in is due. next_session_ms is always "5 minutes after
+// the last session", so resting only pushes it further out, and when the
+// watch moves again a check-in that is already overdue starts straight away.
+static uint32_t next_due_ms(const radio_session_t *session, const radio_view_t *view)
+{
+    if (view->resting) {
+        return session->next_session_ms + (RADIO_RESTING_INTERVAL_MS - RADIO_INTERVAL_MS);
+    }
+    return session->next_session_ms;
+}
+
 void radio_session_tick(radio_session_t *session, const radio_view_t *view, radio_command_t *command)
 {
     command->controller_on = false;
@@ -125,13 +136,13 @@ void radio_session_tick(radio_session_t *session, const radio_view_t *view, radi
         session->usb_holding = false;
         session->start_requested = false;
         end_session(session, view->now_ms);
-        command->deadline_ms = session->next_session_ms;
+        command->deadline_ms = next_due_ms(session, view);
         return;
     }
 
     if (!session->in_session) {
         const bool boot_due = session->boot_pending && view->now_ms >= RADIO_BOOT_DELAY_MS;
-        const bool interval_due = !session->boot_pending && view->now_ms >= session->next_session_ms;
+        const bool interval_due = !session->boot_pending && view->now_ms >= next_due_ms(session, view);
         if (session->start_requested || boot_due || interval_due) {
             begin_session(session, view->now_ms);
         }
@@ -141,7 +152,7 @@ void radio_session_tick(radio_session_t *session, const radio_view_t *view, radi
     }
 
     if (!session->in_session) {
-        command->deadline_ms = session->boot_pending ? RADIO_BOOT_DELAY_MS : session->next_session_ms;
+        command->deadline_ms = session->boot_pending ? RADIO_BOOT_DELAY_MS : next_due_ms(session, view);
         return;
     }
 
@@ -159,7 +170,7 @@ void radio_session_tick(radio_session_t *session, const radio_view_t *view, radi
     if (cap_done || quiet_done) {
         end_session(session, view->now_ms);
         command->controller_on = false;
-        command->deadline_ms = session->next_session_ms;
+        command->deadline_ms = next_due_ms(session, view);
         return;
     }
 

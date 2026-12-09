@@ -61,6 +61,12 @@ While it's plugged into a PC the watch never sleeps (so logs and flashing work),
 battery. Plug it straight into the PC afterwards: a stop at a charger first starts a new
 "run".
 
+The report ends with the **battery diary**: a record every 10 minutes, kept in flash, so it
+survives a flat battery and a reboot. It shows each 10-minute interval (battery, light sleep,
+time at full speed, screen-on time, Bluetooth time, wake-ups) and a total for each stretch on
+battery. Letting the battery run flat is fine. `--csv FILE` saves the raw records. If the
+watch crashed, each boot that followed a crash shows where it died, as function names.
+
 Latest result (2026-11-14, 3.5 h out and about, with Gadgetbridge's "Request low power" on):
 **about 14% per hour, roughly 7 hours from full to empty**, up from about 2 hours before light
 sleep.

@@ -13,6 +13,7 @@
 #include "light_sleep.h"
 #include "qmi8658.h"
 #include "raise_detector.h"
+#include "rest.h"
 #include "screen.h"
 #include "settings.h"
 #include "watch_events.h"
@@ -23,10 +24,22 @@ static const char *TAG = "raise";
 // Movement that starts a check. Above the motor's own 10-53 mg shake, so a
 // notification buzz can't wake the screen. Every recorded raise crossed it.
 #define MOTION_THRESHOLD_MG      100
-// How long to watch after a movement. Recorded raises took 0.3 - 1 s.
-#define WATCH_WINDOW_MS          2500
+// How long to watch after a movement. Recorded raises took 0.3 - 1 s from
+// leaving "down" to the looking pose, plus ~190 ms held there. Every second
+// spent watching keeps the chip waking ~21 times, so no longer than needed.
+// (Was 2.5 s until 2026-12-07.)
+#define WATCH_WINDOW_MS          1500
+// After a raise turned the screen on: how long to watch a movement for the
+// arm going down again.
+#define LOWER_WATCH_WINDOW_MS    1500
 #define FRESH_SAMPLE_TIMEOUT_MS  500
-#define SAMPLE_POLL_MS           10            // the IMU makes a sample every ~48 ms
+// The IMU makes a sample every ~48 ms (21 Hz). We sleep until the next one is
+// due, then read it. If it isn't there yet, try again a little later.
+// (Until 2026-12-07 we asked every 10 ms: 97 % of ALL the chip's wake-ups in a
+// day's wear were those reads, and most found nothing new.)
+#define IMU_SAMPLE_PERIOD_MS     48
+#define STALE_RETRY_MS           6
+#define FIRST_SAMPLE_POLL_MS     10            // only while waiting for streaming to start
 // If INT1 is STILL high even after re-arming wake-on-motion (see
 // make_sure_int1_is_low), wait this long before listening again, so a stuck
 // pin can't make the task spin (and keep the chip awake).
@@ -81,7 +94,7 @@ static bool stream_one_fresh_sample(qmi8658_accel_t *accel)
         if (qmi8658_read_accel(accel) == ESP_OK && accel->sample_number != before.sample_number) {
             return true;
         }
-        vTaskDelay(pdMS_TO_TICKS(SAMPLE_POLL_MS));
+        vTaskDelay(pdMS_TO_TICKS(FIRST_SAMPLE_POLL_MS));
     }
     return false;
 }
@@ -89,6 +102,34 @@ static bool stream_one_fresh_sample(qmi8658_accel_t *accel)
 static int64_t now_ms(void)
 {
     return esp_timer_get_time() / 1000;
+}
+
+// Where we are in the IMU's stream of samples.
+typedef struct {
+    uint32_t last_sample;     // the IMU's number for the last sample we used
+    int64_t  last_fresh_ms;   // when we read it
+} sample_clock_t;
+
+// Wait for the IMU's next sample, sleeping until it's due rather than asking
+// over and over: each read wakes the chip. False once `until_ms` has passed.
+static bool next_sample(sample_clock_t *clock, qmi8658_accel_t *accel, int64_t until_ms)
+{
+    int64_t read_at = clock->last_fresh_ms + IMU_SAMPLE_PERIOD_MS;
+    while (true) {
+        const int64_t now = now_ms();
+        if (read_at > now) {
+            vTaskDelay(pdMS_TO_TICKS(read_at - now));
+        }
+        if (now_ms() >= until_ms) {
+            return false;
+        }
+        if (qmi8658_read_accel(accel) == ESP_OK && accel->sample_number != clock->last_sample) {
+            clock->last_sample = accel->sample_number;
+            clock->last_fresh_ms = now_ms();
+            return true;
+        }
+        read_at = now_ms() + STALE_RETRY_MS;   // a little early: try again shortly
+    }
 }
 
 // After a movement: stream for up to WATCH_WINDOW_MS, feeding every new
@@ -99,24 +140,42 @@ static bool watch_for_raise(void)
     if (!stream_one_fresh_sample(&accel)) {
         return false;
     }
-    const int64_t started_ms = now_ms();
-    uint32_t last_sample = accel.sample_number;
+    sample_clock_t clock = {.last_sample = accel.sample_number, .last_fresh_ms = now_ms()};
+    const int64_t until_ms = clock.last_fresh_ms + WATCH_WINDOW_MS;
     if (raise_detector_feed(&s_detector, now_ms(), accel.x_mg, accel.y_mg, accel.z_mg)) {
         return true;
     }
 
-    while (now_ms() - started_ms < WATCH_WINDOW_MS) {
-        vTaskDelay(pdMS_TO_TICKS(SAMPLE_POLL_MS));
-        if (qmi8658_read_accel(&accel) != ESP_OK || accel.sample_number == last_sample) {
-            continue;   // no new sample yet
-        }
-        last_sample = accel.sample_number;
+    while (next_sample(&clock, &accel, until_ms)) {
         if (raise_detector_feed(&s_detector, now_ms(), accel.x_mg, accel.y_mg, accel.z_mg)) {
             ESP_LOGI(TAG, "Raise (x %d y %d z %d mg)", accel.x_mg, accel.y_mg, accel.z_mg);
             return true;
         }
     }
     return false;
+}
+
+// The screen is on because of a raise, and the wrist moved: did the arm go
+// down again (raise_detector.h, lower_detector)? Stops early if the screen
+// stops being a glance (touched, or already off).
+static bool watch_for_lowering(void)
+{
+    qmi8658_accel_t accel = {0};
+    if (!stream_one_fresh_sample(&accel)) {
+        return false;
+    }
+    lower_detector_t lower;
+    lower_detector_init(&lower);
+    sample_clock_t clock = {.last_sample = accel.sample_number, .last_fresh_ms = now_ms()};
+    const int64_t until_ms = clock.last_fresh_ms + LOWER_WATCH_WINDOW_MS;
+    bool lowered = lower_detector_feed(&lower, accel.x_mg);
+    while (!lowered && screen_is_glance() && next_sample(&clock, &accel, until_ms)) {
+        lowered = lower_detector_feed(&lower, accel.x_mg);
+    }
+    if (lowered) {
+        ESP_LOGI(TAG, "Wrist lowered (x %d mg)", accel.x_mg);
+    }
+    return lowered;
 }
 
 // INT1 went high: was it a movement, and was that movement a raise?
@@ -131,13 +190,22 @@ static void handle_int1(uint8_t *status1)
     if (!motion) {
         return;
     }
+    rest_note_activity();   // it moved: not resting (rest.h)
 
-    // Nothing to wake (screen on), or not wanted: stay in wake-on-motion.
-    if (screen_is_on() || !settings_raise_to_wake()) {
-        return;
+    if (!settings_raise_to_wake()) {
+        return;   // not wanted: stay in wake-on-motion
     }
 
-    if (watch_for_raise()) {
+    if (screen_is_on()) {
+        // Only a screen that a raise turned on, and that nobody has touched,
+        // goes off when the arm goes down. Otherwise nothing to do.
+        if (!screen_is_glance()) {
+            return;
+        }
+        if (watch_for_lowering()) {
+            watch_events_post(WATCH_EVENT_WRIST_LOWERED, NULL, 0);
+        }
+    } else if (watch_for_raise()) {
         watch_events_post(WATCH_EVENT_WRIST_RAISED, NULL, 0);
     }
     if (qmi8658_start_motion_wake(MOTION_THRESHOLD_MG) != ESP_OK) {

@@ -14,6 +14,7 @@
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
+#include "nimble/nimble_npl_os.h"   // npl_funcs_t, for guard_deleted_timer_check()
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
@@ -303,6 +304,35 @@ static void on_reset(int reason)
     ESP_LOGW(TAG, "BLE host reset (reason %d)", reason);
 }
 
+// Workaround for a NimBLE race that crashed the watch on 2026-12-07/08 (core
+// dump: nimble_host, LoadProhibited at address 0 in
+// npl_freertos_callout_is_active, while radio_task sat in nimble_port_stop).
+// ble_hs_stop() marks the host off; a host-timer event already in the queue
+// then runs ble_hs_timer_exp(), whose first ble_hs_timer_sched() sees the host
+// off and DELETES the timer (ble_hs_timer_reset), and whose next one asks
+// "is it active?" of the deleted timer: co->co is NULL. NimBLE's own stop and
+// deinit already return early for a deleted timer; only this check doesn't.
+// We stop the radio after every check-in, so it was a matter of time.
+// The calls go through npl_funcs, a heap copy nimble_port_init() makes at every
+// start, so swap in a version that answers "not active" for a deleted timer.
+static bool callout_is_active_unless_deleted(struct ble_npl_callout *co)
+{
+    if (co == NULL || co->co == NULL) {
+        return false;
+    }
+    return npl_freertos_callout_is_active(co);
+}
+
+static void guard_deleted_timer_check(void)
+{
+    struct npl_funcs_t *funcs = npl_freertos_funcs_get();
+    if (funcs != NULL) {
+        funcs->p_ble_npl_callout_is_active = callout_is_active_unless_deleted;
+    } else {
+        ESP_LOGW(TAG, "NimBLE function table missing: deleted-timer guard not installed");
+    }
+}
+
 static void host_task(void *unused)
 {
     nimble_port_run();   // returns only if NimBLE is stopped
@@ -322,6 +352,7 @@ esp_err_t ble_nus_start(const char *device_name, const ble_nus_callbacks_t *call
     s_stopping = false;
 
     ESP_RETURN_ON_ERROR(nimble_port_init(), TAG, "NimBLE init");
+    guard_deleted_timer_check();   // before the host task runs any timer
 
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;

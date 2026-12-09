@@ -32,8 +32,9 @@ CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 
 # --- Power management (epic #5): sleep whenever there's nothing to do ---
 # Automatic light sleep plus CPU speed scaling (40-240 MHz), set up by
-# components/power/light_sleep.c. screen.c keeps the chip at full speed and
-# awake while the screen is on, so the UI feels exactly as before.
+# components/power/light_sleep.c. screen.c keeps the chip awake (no light
+# sleep) while the screen is on, at full speed only while LVGL is drawing or
+# handling a touch, and at 40 MHz the rest of the time.
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 # Record how long the chip spends in each power mode, for the `power` console
@@ -51,6 +52,17 @@ CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
 # Lets light_sleep.c count every wake-up by cause and sleep length, for the
 # same report. Also temporary.
 CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
+# Go to sleep sooner, and faster (battery work, 2026-12-07). By default the
+# chip only light-sleeps when it expects to stay idle for 8 ms or more, so
+# every shorter gap (e.g. between IMU reads) was spent awake at 40 MHz
+# (~15-20 mA) instead of asleep (~0.4 mA). Espressif's S3 recommendation is 3
+# ms; that needs the sleep code in IRAM (fast to start, no flash access).
+CONFIG_PM_SLP_IRAM_OPT=y
+CONFIG_PM_RTOS_IDLE_OPT=y
+CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
+# Power the Bluetooth/Wi-Fi MAC and baseband down in light sleep during a
+# phone session (recommended by ESP-IDF's BLE power-saving guide).
+CONFIG_ESP_PHY_MAC_BB_PD=y
 # Wake-pin interrupt handlers call gpio_intr_disable(), so it must live in
 # IRAM (components/power/include/light_sleep.h).
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
@@ -101,3 +113,9 @@ CONFIG_BT_CTRL_MODEM_SLEEP=y
 CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
 CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
 CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+
+# Save a crash (panic) dump to the "coredump" partition (partitions.csv), so a
+# panic on battery leaves a backtrace: the `powerlog` command prints a summary,
+# `idf.py coredump-info` the whole thing. The watch panicked four times on
+# 2026-12-08 with nothing saved. Costs nothing until it crashes.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
