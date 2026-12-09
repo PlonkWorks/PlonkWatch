@@ -1,5 +1,7 @@
 #include "screen.h"
 
+#include <stdio.h>
+
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -13,6 +15,7 @@
 #include "app_manager.h"
 #include "axp2101.h"
 #include "light_sleep.h"
+#include "motor.h"
 #include "rest.h"
 #include "settings.h"
 #include "watch_events.h"
@@ -287,7 +290,26 @@ static void add_wake_shield(void)
 // On / off
 // ---------------------------------------------------------------------------
 
-static void wake(wake_reason_t reason)
+// The dev console's `wakelab` runs the wake in slow motion: before each step
+// the watch buzzes the step's number, so whoever watches the glass can say
+// which step shows what (the wake's green/white flash, 2026-12-08).
+#define WAKE_LAB_PAUSE_MS   4000   // time to look at the result of each step
+#define WAKE_LAB_BUZZ_MS    120
+#define WAKE_LAB_GAP_MS     250
+
+// Does nothing in a normal wake (pause_ms 0).
+static void lab_step(uint32_t pause_ms, uint8_t step, const char *what)
+{
+    if (pause_ms == 0) {
+        return;
+    }
+    vTaskDelay(pdMS_TO_TICKS(pause_ms));   // look at the last step
+    printf("wakelab: %u buzz%s: %s\n", step, step == 1 ? "" : "es", what);
+    motor_buzz(step, WAKE_LAB_BUZZ_MS, WAKE_LAB_GAP_MS);
+    vTaskDelay(pdMS_TO_TICKS(step * (WAKE_LAB_BUZZ_MS + WAKE_LAB_GAP_MS) + 500));   // let the buzzing finish
+}
+
+static void wake_with_pauses(wake_reason_t reason, uint32_t lab_pause_ms)
 {
     if (!watch_ui_lock()) {
         return;
@@ -301,25 +323,38 @@ static void wake(wake_reason_t reason)
         set_touch_wakes_chip(false);
         lv_display_trigger_activity(NULL);   // a full timeout from now
         lv_timer_resume(s_timeout_timer);
+        // Both leave the panel's display OFF (black), whatever its frame
+        // memory holds: random after the rail was off.
         if (s_rail_is_off) {
+            lab_step(lab_pause_ms, 1, "panel power on (ALDO2)");
             axp2101_set_aldo2(true);
-            // The BSP's init table ends with display on at FULL brightness
-            // (0x29, then 0x51 = 0xFF), showing whatever is in the panel's
-            // frame memory: garbage after deep standby. Dark again at once.
+            lab_step(lab_pause_ms, 2, "panel reset and init, display off");
             bsp_display_reinit_panel();
-            bsp_display_brightness_set(0);
             s_rail_is_off = false;
         } else if (!s_panel_rail_off) {
-            bsp_display_panel_on(true);
+            lab_step(lab_pause_ms, 2, "panel sleep-out, display off");
+            bsp_display_panel_on(true);    // sleep-out
         }
         // The panel's picture is gone (rail cut, deep standby), and anything
         // LVGL drew while it was off (going home) went nowhere. LVGL only
         // redraws what changed, so without this the old garbage stays on
         // screen as green bars wherever nothing updates (seen 2026-12-07).
-        // Draw one whole frame now, while it's still dark, then light it.
+        // Draw one whole frame into the panel while its display is off, then
+        // show it, so nothing half-drawn is ever on the glass. (The bars came
+        // back on 2026-12-08 because this redraw FAILED: see the BSP's
+        // bsp-panel-psram-dma.patch. `wakelab` on the dev console shows each step.)
+        lab_step(lab_pause_ms, 3, "draw the whole screen, display off");
         lv_obj_invalidate(lv_screen_active());
         lv_refr_now(NULL);
+        lab_step(lab_pause_ms, 4, "display on, brightness 0");
+        bsp_display_show(true);   // waits for the frame's last pixels to reach the panel
+        lab_step(lab_pause_ms, 5, "brightness up");
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
+        if (lab_pause_ms != 0) {
+            lab_step(lab_pause_ms, 6, "draw the whole screen again, display on");
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(NULL);
+        }
         // Woken by a tap: the finger is still on the shield, so
         // on_shield_released() drops it. Otherwise drop it now.
         if (reason != WAKE_BY_TAP && s_wake_shield != NULL) {
@@ -332,9 +367,32 @@ static void wake(wake_reason_t reason)
     watch_ui_unlock();
 }
 
+static void wake(wake_reason_t reason)
+{
+    wake_with_pauses(reason, 0);
+}
+
 void screen_wake(void)
 {
     wake(WAKE_BY_PWR);
+}
+
+// Its own task: the redraw needs more stack than the dev console has.
+static void wake_lab_task(void *unused)
+{
+    printf("wakelab: screen off, then each wake step after its number of buzzes, %d s apart\n",
+           WAKE_LAB_PAUSE_MS / 1000);
+    screen_sleep();
+    wake_with_pauses(WAKE_BY_PWR, WAKE_LAB_PAUSE_MS);
+    printf("wakelab: done\n");
+    vTaskDelete(NULL);
+}
+
+void screen_wake_lab(void)
+{
+    if (xTaskCreate(wake_lab_task, "wakelab", 8192, NULL, 3, NULL) != pdPASS) {
+        printf("wakelab: no memory for its task\n");
+    }
 }
 
 void screen_sleep(void)
@@ -348,7 +406,7 @@ void screen_sleep(void)
         add_wake_shield();
         s_glance = false;
         bsp_display_brightness_set(SCREEN_OFF_BRIGHTNESS_PERCENT);
-        bsp_display_panel_on(false);      // sleep-in (0x10)
+        bsp_display_panel_on(false);      // display off (0x28), sleep-in (0x10)
         if (s_panel_rail_off) {
             vTaskDelay(pdMS_TO_TICKS(PANEL_SLEEP_IN_SETTLE_MS));
             bsp_display_panel_deep_standby();

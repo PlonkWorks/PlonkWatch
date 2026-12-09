@@ -71,6 +71,11 @@ static void handle_line(char *line)
         return;
     }
 
+    if (strcmp(line, "wakelab") == 0) {
+        s_callbacks->wake_lab();
+        return;
+    }
+
     // Crash on purpose, to check that a crash reaches the battery diary
     // (power_log.c copies it from the core dump at the next boot).
     if (strcmp(line, "crash") == 0) {
@@ -118,7 +123,8 @@ esp_err_t dev_console_start(const dev_console_callbacks_t *callbacks)
 {
     ESP_RETURN_ON_FALSE(callbacks != NULL && callbacks->set_time != NULL && callbacks->set_timezone != NULL &&
                         callbacks->power_report != NULL && callbacks->time_report != NULL &&
-                        callbacks->pmic_report != NULL && callbacks->powerlog_report != NULL,
+                        callbacks->pmic_report != NULL && callbacks->powerlog_report != NULL &&
+                        callbacks->wake_lab != NULL,
                         ESP_ERR_INVALID_ARG, TAG, "missing callbacks");
     s_callbacks = callbacks;
 
@@ -131,6 +137,6 @@ esp_err_t dev_console_start(const dev_console_callbacks_t *callbacks)
     BaseType_t created = xTaskCreate(console_task, "dev_console", TASK_STACK_BYTES, NULL, TASK_PRIORITY, NULL);
     ESP_RETURN_ON_FALSE(created == pdPASS, ESP_ERR_NO_MEM, TAG, "task create");
 
-    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>, power, powerlog, timediag, pmic, crash)");
+    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>, power, powerlog, timediag, pmic, crash, wakelab)");
     return ESP_OK;
 }

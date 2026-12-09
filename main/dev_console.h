@@ -9,6 +9,7 @@
 //   pmic                     decoded AXP2101 registers (read-only)
 //   powerlog                 the battery diary (power_log.h) and the last crash
 //   crash                    crash on purpose (abort), to test crash capture
+//   wakelab                  screen off, then wake it step by step, buzzing each step's number
 //
 // The PC side is tools/set_watch_time.py, tools/power_report.py and
 // tools/diag_report.py. The
@@ -31,6 +32,7 @@ typedef struct {
     void (*pmic_report)(void);
     // `powerlog` arrived: print lines starting with "powerlog:", ending "powerlog: end".
     void (*powerlog_report)(void);
+    void (*wake_lab)(void);           // `wakelab`: a slow-motion screen wake
 } dev_console_callbacks_t;
 
 // Start listening for commands in a background task. `callbacks` must stay

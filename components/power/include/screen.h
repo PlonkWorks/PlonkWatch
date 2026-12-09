@@ -42,6 +42,11 @@ void screen_wake(void);
 // Go home and turn the screen off. Thread-safe.
 void screen_sleep(void);
 
+// Development: turn the screen off, then wake it one step at a time, buzzing
+// each step's number first and pausing between steps (dev console `wakelab`).
+// Runs in its own task for about half a minute; returns at once.
+void screen_wake_lab(void);
+
 bool screen_is_on(void);
 
 // True while the screen is on because of a raise and nobody has touched it

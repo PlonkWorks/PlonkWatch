@@ -201,15 +201,20 @@ with color values in it.
   off ──(PWR; a wrist raise if "Raise to wake" is on; a tap if "Tap to wake" is on)──▶ on, showing the time
   ```
   - **PWR while on:** on the watch face → screen off; anywhere else → home.
-  - **"Off"** sets panel brightness to 0, sends the panel to sleep (0x10), waits 120 ms, puts it
+  - **"Off"** sets panel brightness to 0, turns its display off (0x28), sends it to sleep (0x10), waits 120 ms, puts it
     in deep standby (0x4F), then cuts AXP2101 ALDO2 (the panel's `DSI_PWR_EN`): the datasheet's
     power-off order, and the controller (still on VCC3V3) drops to ~3 µA (2026-12-07).
     **"On"** turns that rail back on, resets and re-inits the panel through the BSP (the reset
-    is what leaves deep standby), sets brightness 0 at once (the BSP's init table ends at full
-    brightness), redraws the WHOLE screen with `lv_refr_now` while it's dark, then sets the
-    brightness. The panel's frame memory is garbage after deep standby, and LVGL only redraws
-    what changed: without the full redraw, green bars stayed wherever nothing updated, and the
-    garbage flashed at full brightness before the first frame (2026-12-07).
+    is what leaves deep standby) with its display still OFF, redraws the WHOLE screen into it
+    with `lv_refr_now`, then sets the brightness and turns the display on (0x29,
+    `bsp_display_show`). The panel's frame memory is garbage after deep standby, and LVGL only
+    redraws what changed: without the full redraw, green bars stayed wherever nothing updated
+    (2026-12-07). The bars kept coming back because the full redraw itself FAILED: the draw
+    buffer was in PSRAM and the SPI driver couldn't get an 82 KB internal bounce buffer
+    (hardware.md, "Draw buffer"); fixed 2026-12-08 with a 24-line DMA buffer. BSP patch
+    `bsp-panel-dark-wake.patch` takes display-on and full brightness out of the init table,
+    which lit the garbage at full brightness before anything was drawn. The dev console's
+    `wakelab` runs the wake step by step, buzzing each step's number, to see which step shows what.
     **Boot** also turns ALDO2 on, before the display starts: an ESP32 reset (crash, watchdog,
     reflash) does not reset the AXP2101, so a reset while the screen was off would otherwise
     boot to a black screen.

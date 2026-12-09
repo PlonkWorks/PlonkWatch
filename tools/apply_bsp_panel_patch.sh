@@ -38,3 +38,26 @@ else
   patch --forward --batch --directory "$root" -p1 < "$standby_patch"
   echo "BSP deep-standby patch: applied"
 fi
+
+# Patch 3 (on top of 1 and 2): wake in the dark. The init table no longer
+# turns the display on at full brightness, re-init and sleep-out leave the
+# display off, and bsp_display_show() turns it on once a frame is drawn.
+dark_patch="$root/components/board/patches/bsp-panel-dark-wake.patch"
+if grep -q 'bsp_display_show' "$cfile" && grep -q 'bsp_display_show' "$hfile"; then
+  echo "BSP dark-wake patch: already applied"
+else
+  patch --forward --batch --directory "$root" -p1 < "$dark_patch"
+  echo "BSP dark-wake patch: applied"
+fi
+
+# Patch 4: LVGL's draw buffer in internal DMA-capable RAM, so the display's SPI
+# sends straight from it. It was in PSRAM and every chunk was copied into a
+# temporary internal buffer first, which ran out: full-screen redraws failed
+# (2026-12-08). Keep CONFIG_BSP_DISPLAY_LVGL_BUF_HEIGHT small (sdkconfig.defaults).
+dma_patch="$root/components/board/patches/bsp-panel-dma-buffer.patch"
+if grep -q 'PlonkWatch: a DMA-capable buffer' "$cfile"; then
+  echo "BSP DMA-buffer patch: already applied"
+else
+  patch --forward --batch --directory "$root" -p1 < "$dma_patch"
+  echo "BSP DMA-buffer patch: applied"
+fi

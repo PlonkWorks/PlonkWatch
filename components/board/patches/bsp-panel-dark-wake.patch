@@ -1,0 +1,85 @@
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
+@@ -60,8 +60,10 @@
+     {0x51, (uint8_t[]){0x00}, 1, 10},
+     {0x2A, (uint8_t[]){0x00, 0x16, 0x01, 0xAF}, 4, 0},
+     {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xF5}, 4, 0},
+-    {0x29, (uint8_t[]){0x00}, 0, 10},
+-    {0x51, (uint8_t[]){0xFF}, 1, 0},
++    // PlonkWatch: no display-on (0x29) or full brightness (0x51 = 0xFF) here.
++    // They lit whatever was in frame memory (garbage after the rail was off)
++    // before anything was drawn. bsp_display_new() still turns the display
++    // on, and bsp_display_brightness_init() sets the brightness.
+ };
+ 
+ #define BSP_I2S_DUPLEX_MONO_CFG(_sample_rate)                                                         \
+@@ -484,15 +486,25 @@
+         return ESP_ERR_INVALID_STATE;
+     }
+     if (!on) {
++        // Display off first, so sleep-out later shows nothing until
++        // bsp_display_show(true).
++        esp_lcd_panel_disp_on_off(panel_handle, false);
+         return panel_sleep_cmd(0x10);   // panel sleep-in 0x10
+     }
+     esp_err_t err = panel_sleep_cmd(0x11);
+     if (err == ESP_OK) {
+         // The panel ignores commands for a while after sleep-out.
+         vTaskDelay(pdMS_TO_TICKS(120));
+-        err = esp_lcd_panel_disp_on_off(panel_handle, true);
+     }
+-    return err;
++    return err;   // the display stays off: draw, then bsp_display_show(true)
++}
++
++esp_err_t bsp_display_show(bool show)
++{
++    if (panel_handle == NULL) {
++        return ESP_ERR_INVALID_STATE;
++    }
++    return esp_lcd_panel_disp_on_off(panel_handle, show);   // display on 0x29 / off 0x28
+ }
+ 
+ esp_err_t bsp_display_reinit_panel(void)
+@@ -502,8 +514,9 @@
+     }
+     esp_lcd_panel_reset(panel_handle);
+     esp_lcd_panel_init(panel_handle);
+-    esp_lcd_panel_set_gap(panel_handle, 0x16, 0);
+-    return esp_lcd_panel_disp_on_off(panel_handle, true);
++    // The display stays off (reset leaves it off, and the init table no
++    // longer turns it on): draw, then bsp_display_show(true).
++    return esp_lcd_panel_set_gap(panel_handle, 0x16, 0);
+ }
+ 
+ esp_err_t bsp_display_panel_deep_standby(void)
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
+@@ -107,15 +107,23 @@
+ esp_err_t bsp_display_backlight_off(void);
+ 
+ /**
+- * Panel sleep-in 0x10 (false) or sleep-out 0x11 then display-on (true).
+- * The panel handle stays inside this component. This is the fallback if
+- * cutting ALDO2 kills the picture. Display-off 0x28 is not sleep-in.
++ * Panel display-off 0x28 then sleep-in 0x10 (false), or sleep-out 0x11 (true).
++ * After sleep-out the display stays OFF (black) so a fresh frame can be
++ * drawn first; then bsp_display_show(true). The panel handle stays inside
++ * this component. Display-off 0x28 is not sleep-in.
+  */
+ esp_err_t bsp_display_panel_on(bool on);
+ 
+ /**
++ * Display on 0x29 (true) or off 0x28 (false). Off shows black whatever is in
++ * the panel's frame memory, which can still be written.
++ */
++esp_err_t bsp_display_show(bool show);
++
++/**
+  * Reset and re-run the panel init after ALDO2 has been off. The gap stays
+- * 22 columns, same as bsp_display_new().
++ * 22 columns, same as bsp_display_new(). The display stays OFF and the
++ * brightness 0: draw, then bsp_display_show(true).
+  */
+ esp_err_t bsp_display_reinit_panel(void);
+ 
