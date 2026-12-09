@@ -134,11 +134,15 @@ Notes:
 
 - **Resolution:** 410 × 502, 16.7 M colours
 - **Pins:** SIO0–3 = GPIO4–7, CLK = GPIO11, CS = GPIO12, RST = GPIO8, TE = GPIO13
-- **Brightness:** write 0x00 (dimmest) to 0xFF (max) to register **0x51** over QSPI. There's no
-  separate backlight pin, because AMOLED pixels make their own light. **0x00 is probably not
-  black** (2026-12-08: a frame being drawn at brightness 0 looked like a wipe; unconfirmed until
-  the dark-wake fix is checked on glass). For a truly dark
-  panel, turn the display off (0x28): it shows black, and its frame memory can still be written.
+- **Brightness:** write 0x00 (off) to 0xFF (max) to register **0x51** over QSPI. There's no
+  separate backlight pin, because AMOLED pixels make their own light. Display off (0x28) also
+  shows black, and the frame memory can still be written while it's off.
+- **⚠ Draw buffer must be DMA-capable internal RAM.** The BSP put LVGL's 100-line buffer
+  (82 KB) in PSRAM, so the SPI driver copied every chunk into a temporary internal buffer,
+  and internal RAM's largest free block is only ~62 KB: every full-screen redraw failed
+  (`Failed to allocate priv TX buffer`), leaving green/white bars (2026-12-08). Letting DMA
+  read PSRAM directly (`psram_dma_direct`) underflowed the 40 MHz QSPI and hung the display.
+  Now: 24 lines (~20 KB), `buff_dma` (BSP patch `bsp-panel-dma-buffer.patch`).
 - **⚠ 22-pixel column offset:** the panel's visible area starts 22 columns in. Forget it and
   everything draws shifted. **The IDF BSP already handles this** *(verified in the BSP source:
   `esp_lcd_panel_set_gap(panel_handle, 0x16, 0)`; 0x16 = 22)*, so only code that bypasses the

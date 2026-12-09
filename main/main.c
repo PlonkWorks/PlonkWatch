@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
 #include "esp_timer.h"
@@ -253,6 +254,14 @@ static void console_power_report(void)
     printf("power: since boot, time per power mode and lock:\n");
     esp_pm_dump_locks(stdout);
     print_cpu_per_task();
+    // Internal RAM is what DMA (the display's SPI) can read; PSRAM mostly isn't.
+    printf("power: memory: internal free %u KB (DMA-capable %u KB, largest DMA block %u KB, lowest ever %u KB),"
+           " PSRAM free %u KB\n",
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
+           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
+           (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     light_sleep_print_wake_counts();
     light_sleep_print_interrupt_counts();
     raise_print_power_report();
@@ -267,6 +276,7 @@ static const dev_console_callbacks_t CONSOLE_CALLBACKS = {
     .time_report  = timekeeping_print_diagnostics,
     .pmic_report  = axp2101_print_registers,
     .powerlog_report = power_log_print,
+    .wake_lab     = screen_wake_lab,
 };
 
 // ---------------------------------------------------------------------------

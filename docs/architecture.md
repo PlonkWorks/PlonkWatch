@@ -209,10 +209,12 @@ with color values in it.
     with `lv_refr_now`, then sets the brightness and turns the display on (0x29,
     `bsp_display_show`). The panel's frame memory is garbage after deep standby, and LVGL only
     redraws what changed: without the full redraw, green bars stayed wherever nothing updated
-    (2026-12-07). Brightness 0 seems not to be black on this panel: drawing with the display
-    on looked like the frame being written over the garbage, a quick green, then white, wipe
-    (2026-12-08; glass check of this fix pending). Our BSP patch (`bsp-panel-dark-wake.patch`) takes display-on and full
-    brightness out of the BSP's init table, which lit the garbage at full brightness first.
+    (2026-12-07). The bars kept coming back because the full redraw itself FAILED: the draw
+    buffer was in PSRAM and the SPI driver couldn't get an 82 KB internal bounce buffer
+    (hardware.md, "Draw buffer"); fixed 2026-12-08 with a 24-line DMA buffer. BSP patch
+    `bsp-panel-dark-wake.patch` takes display-on and full brightness out of the init table,
+    which lit the garbage at full brightness before anything was drawn. The dev console's
+    `wakelab` runs the wake step by step, buzzing each step's number, to see which step shows what.
     **Boot** also turns ALDO2 on, before the display starts: an ESP32 reset (crash, watchdog,
     reflash) does not reset the AXP2101, so a reset while the screen was off would otherwise
     boot to a black screen.

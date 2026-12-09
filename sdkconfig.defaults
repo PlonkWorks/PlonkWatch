@@ -119,3 +119,8 @@ CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
 # `idf.py coredump-info` the whole thing. The watch panicked four times on
 # 2026-12-08 with nothing saved. Costs nothing until it crashes.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+
+# LVGL draw buffer: 24 lines (410 x 24 x 2 = ~20 KB), DMA-capable internal RAM
+# (BSP patch bsp-panel-dma-buffer.patch). The BSP's 100 lines needed 82 KB, and
+# internal RAM's largest free block is ~62 KB: full-screen redraws failed.
+CONFIG_BSP_DISPLAY_LVGL_BUF_HEIGHT=24
