@@ -40,6 +40,8 @@ static const char *TAG = "power_log";
 #define TASK_PRIORITY     2
 #define FIRST_BATTERY_WAIT_MS 15000   // at boot, wait this long for a battery reading
 #define MAX_TASKS_SEEN    40          // we run about 25
+#define CRASH_NAME_BYTES  8           // the crashed task's name, cut to 8 (no terminator needed)
+#define CRASH_FRAMES      3           // crash PC, its caller, and the caller's caller
 
 // Why a record was written. The PC tool prints these names.
 typedef enum {
@@ -88,7 +90,11 @@ typedef struct {
     uint32_t pin_interrupts[LOGGED_PINS];
     logged_lock_t locks[LOGGED_LOCKS];
     logged_task_t tasks[LOGGED_TASKS];
-    uint8_t  reserved[20];
+    // Boot records after a crash only (else all zero): where the last boot
+    // died, copied from the core dump so a run of crashes doesn't lose all but
+    // the last. Was `reserved[20]`, so older records read as "no crash".
+    char     crash_task[CRASH_NAME_BYTES];
+    uint32_t crash_frames[CRASH_FRAMES];
     uint32_t crc;               // CRC-32 of everything above
 } power_record_t;
 
@@ -233,9 +239,26 @@ static bool read_slot(size_t slot, power_record_t *record)
     return record->magic == RECORD_MAGIC && record->crc == record_crc(record);
 }
 
-// Find the newest record, then start writing at the NEXT sector: the rest of
-// the newest record's sector may hold a half-written record (power died
-// mid-write), and flash can only be rewritten after an erase.
+// True if this slot was never written since its sector was erased (all 0xFF).
+static bool slot_is_blank(size_t slot)
+{
+    static uint32_t words[sizeof(power_record_t) / sizeof(uint32_t)];   // static: 512 bytes, main task
+    if (esp_partition_read(s_partition, slot * sizeof(power_record_t), words, sizeof(words)) != ESP_OK) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (words[i] != UINT32_MAX) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Find the newest record and carry on in the slot after it, if that slot is
+// still blank. If it isn't (power died mid-write), start at the NEXT sector:
+// flash can only be rewritten after an erase. (It always skipped a sector
+// until 2026-12-08, which erased 8 records per boot: a run of crashes wiped
+// most of the diary.)
 static void find_where_to_write(void)
 {
     static power_record_t record;   // static: 512 bytes
@@ -259,8 +282,13 @@ static void find_where_to_write(void)
         s_boot = 1;
         return;
     }
-    const size_t next_sector_start = (newest_slot / RECORDS_PER_SECTOR + 1) * RECORDS_PER_SECTOR;
-    s_next_slot = next_sector_start % s_slot_count;
+    const size_t following_slot = (newest_slot + 1) % s_slot_count;
+    if (following_slot % RECORDS_PER_SECTOR != 0 && slot_is_blank(following_slot)) {
+        s_next_slot = following_slot;   // same sector, already erased
+    } else {
+        const size_t next_sector_start = (newest_slot / RECORDS_PER_SECTOR + 1) * RECORDS_PER_SECTOR;
+        s_next_slot = next_sector_start % s_slot_count;   // write_record() erases it first
+    }
     s_next_sequence = newest_sequence + 1;
     s_boot = newest_boot + 1;
 }
@@ -285,6 +313,64 @@ static void write_record(power_record_t *record)
     }
     s_next_slot = (s_next_slot + 1) % s_slot_count;
     s_next_sequence++;
+}
+
+// ---------------------------------------------------------------------------
+// Where the last boot crashed
+// ---------------------------------------------------------------------------
+
+// True for the resets where ESP-IDF's panic handler ran, and so saved a core dump.
+static bool reset_was_a_crash(esp_reset_reason_t reason)
+{
+    return reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT;
+}
+
+// Copy the crashed task and the top of its backtrace from the core dump into
+// a boot record. The flash holds only ONE dump, and the next crash overwrites
+// it: 2026-12-08 the watch crashed 13 times on one wear and only the last
+// survived. The dump stays in flash for `idf.py coredump-info`.
+static void read_last_crash(power_record_t *record)
+{
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+    if (!reset_was_a_crash(esp_reset_reason()) || esp_core_dump_image_check() != ESP_OK) {
+        return;
+    }
+    esp_core_dump_summary_t *summary = calloc(1, sizeof(*summary));   // ~300 bytes, off this task's stack
+    if (summary == NULL) {
+        return;
+    }
+    if (esp_core_dump_get_summary(summary) == ESP_OK) {
+        // Cut to 8 characters, with no terminator if it fills them (the record was zeroed).
+        const size_t length = strnlen(summary->exc_task, sizeof(summary->exc_task));
+        memcpy(record->crash_task, summary->exc_task, length < CRASH_NAME_BYTES ? length : CRASH_NAME_BYTES);
+        // After abort() the top frames are ESP-IDF's own (panic_abort,
+        // esp_system_abort, abort); its panic reason names the caller, so
+        // start there and keep the frames that say who gave up.
+        uint32_t first = 0;
+        char reason[64] = "";
+        uint32_t abort_caller = 0;
+        if (esp_core_dump_get_panic_reason(reason, sizeof(reason)) == ESP_OK &&
+            sscanf(reason, "abort() was called at PC 0x%" SCNx32, &abort_caller) == 1) {
+            for (uint32_t i = 0; i < summary->exc_bt_info.depth; i++) {
+                if (summary->exc_bt_info.bt[i] == abort_caller) {
+                    first = i;
+                    break;
+                }
+            }
+        }
+        for (uint32_t i = 0; i < CRASH_FRAMES && first + i < summary->exc_bt_info.depth; i++) {
+            record->crash_frames[i] = summary->exc_bt_info.bt[first + i];
+        }
+        if (record->crash_frames[0] == 0) {
+            record->crash_frames[0] = summary->exc_pc;   // no backtrace: at least where it stopped
+        }
+    } else {
+        ESP_LOGW(TAG, "a crash dump is saved but can't be read (see `idf.py coredump-info`)");
+    }
+    free(summary);
+#else
+    (void)record;
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +402,9 @@ static void take_record(record_reason_t reason)
     light_sleep_get_wake_totals(record.wake_ups);
     light_sleep_get_interrupt_counts(record.pin_interrupts, LOGGED_PINS);
     read_busiest_tasks(&record);
+    if (reason == REASON_BOOT) {
+        read_last_crash(&record);
+    }
 
     write_record(&record);
 }
@@ -466,6 +555,20 @@ static void print_record(const power_record_t *r)
            r->light_sleeps, r->light_sleep_rejects, r->wake_ups[0], r->wake_ups[1], r->wake_ups[2],
            r->wake_ups[3], r->pin_interrupts[0], r->pin_interrupts[1], r->pin_interrupts[2],
            r->pin_interrupts[3]);
+    if (r->crash_frames[0] != 0) {
+        // crash=<task>,<pc>,<caller>,<caller's caller>; spaces in the name
+        // become '_' so the PC tool can still split this line on spaces.
+        char name[CRASH_NAME_BYTES + 1];
+        memcpy(name, r->crash_task, CRASH_NAME_BYTES);
+        name[CRASH_NAME_BYTES] = '\0';
+        for (char *c = name; *c != '\0'; c++) {
+            if (*c == ' ') *c = '_';
+        }
+        printf(" crash=%s", name[0] ? name : "?");
+        for (size_t i = 0; i < CRASH_FRAMES; i++) {
+            printf(",0x%08" PRIx32, r->crash_frames[i]);
+        }
+    }
     printf(" locks=");
     for (size_t i = 0; i < LOGGED_LOCKS && r->locks[i].name[0] != '\0'; i++) {
         printf("%s%.*s:%" PRIu32 ":%" PRIu32, i ? ";" : "", NAME_BYTES, r->locks[i].name,

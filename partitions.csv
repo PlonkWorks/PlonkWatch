@@ -7,10 +7,13 @@
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x6000
 phy_init, data, phy,      0xf000,   0x1000
-factory,  app,  factory,  0x10000,  8M
-storage,  data, littlefs, ,         8M
+# The app slot gave its last 256K to the crash dump (the app is ~1.1 MB).
+factory,  app,  factory,  0x10000,  0x7C0000
+# The last crash (panic) dump, for `idf.py coredump-info`, and read on the watch
+# by power_log.c. It MUST sit below 16 MB: the watch can only map the first
+# 16 MB of flash to read it (24-bit addresses), and at 0x1030000 it couldn't.
+coredump, data, coredump, 0x7D0000, 256K
+storage,  data, littlefs, 0x810000, 8M
 # Battery diary (components/power/power_log.c): 256 records of 512 bytes.
-powerlog, data, 0x40,     ,         128K
-# The last crash (panic) dump, for `idf.py coredump-info`. 2026-12-08: the watch
-# panicked on battery with nothing to show for it.
-coredump, data, coredump, ,         256K
+# Above 16 MB is fine here: it's read with esp_partition_read, not mapped.
+powerlog, data, 0x40,     0x1010000, 128K

@@ -7,6 +7,8 @@
 //                            in light sleep, and what kept the chip awake
 //   timediag                 clock drift: RTC vs phone, ESP32 vs RTC, raw log
 //   pmic                     decoded AXP2101 registers (read-only)
+//   powerlog                 the battery diary (power_log.h) and the last crash
+//   crash                    crash on purpose (abort), to test crash capture
 //
 // The PC side is tools/set_watch_time.py, tools/power_report.py and
 // tools/diag_report.py. The

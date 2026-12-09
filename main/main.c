@@ -286,9 +286,27 @@ static void init_settings_storage(void)
     ESP_ERROR_CHECK(err);
 }
 
+// A crash or watchdog restart resets only the CPUs: the GPIO block keeps its
+// settings, and the IMU and touch chips keep their interrupt lines asserted.
+// So a pin we left as a LEVEL wake interrupt (light_sleep.c: IMU INT1 held
+// high, touch held low) is still enabled at the next boot, and the moment the
+// BSP installs the GPIO interrupt service it fires with no handler to quiet
+// it, forever: the interrupt watchdog resets us, and round it goes.
+// 2026-12-08: boots 26 and 27 died this way in bsp_display_start(). Every
+// driver enables its own pin's interrupt again when it sets the pin up.
+static void forget_gpio_interrupts_from_before_reset(void)
+{
+    for (int pin = 0; pin < GPIO_NUM_MAX; pin++) {
+        if (GPIO_IS_VALID_GPIO(pin)) {
+            gpio_intr_disable(pin);   // also clears a pending one
+        }
+    }
+}
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "PlonkWatch starting");
+    forget_gpio_interrupts_from_before_reset();   // first: before anything installs the GPIO interrupt service
 
     // 1. Settings storage and the event bus.
     init_settings_storage();

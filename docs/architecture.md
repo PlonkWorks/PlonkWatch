@@ -313,11 +313,26 @@ with color values in it.
       interrupts, the 14 longest-held locks and the 8 busiest tasks, the reset reason (a crash
       loop shows up), and screen-on/resting flags. Totals are since boot; the PC tool
       subtracts neighbouring records and prints a row per interval and a summary per stretch
-      on battery. A boot starts writing at the next flash sector, so a record half-written
-      when the power died is never written over unerased. It also prints the **last crash**
-      from the `coredump` partition (task, panic reason, backtrace addresses; decode them with
-      `xtensa-esp32s3-elf-addr2line -pfiaC -e build/plonkwatch.elf ...` from the same build,
-      or run `idf.py coredump-info`).
+      on battery. A boot carries on in the slot after the newest record if it's still blank,
+      and otherwise starts at the next flash sector, so a record half-written when the power
+      died is never written over unerased. It also prints the **last crash** from the
+      `coredump` partition (task, panic reason, backtrace addresses), or run
+      `idf.py coredump-info`.
+    - **Every crash goes in the diary.** The flash holds one core dump and each crash
+      overwrites it (2026-12-08: 13 crashes on one wear, only the last left). So the boot record
+      after a crash (panic or watchdog) copies the crashed task (8 characters) and three
+      backtrace frames from the dump; after an `abort()` they start at its caller. The PC tool
+      names them with addr2line and `build/plonkwatch.elf` (right only if the watch runs that
+      build). The dev console's `crash` command aborts on purpose to test this. The
+      `coredump` partition **must sit below 16 MB**: the watch maps it to read it, and only
+      the first 16 MB of flash can be mapped (24-bit addresses); at 0x1030000 every read failed.
+    - **Third finding (2026-12-08): a crash could set off more crashes.** A crash restart
+      resets only the CPUs. The GPIO block keeps its settings, and the IMU and touch chips keep
+      their interrupt lines asserted. A pin we'd left as a level wake interrupt (IMU INT1 held
+      high, touch held low) was still enabled at the next boot, and when the BSP installed the
+      GPIO interrupt service it fired forever with no handler: interrupt watchdog, reboot,
+      again. `app_main()` now disables every GPIO interrupt first; each driver enables its own
+      again when it sets its pin up.
     - **First finding (2026-12-08):** the dev console's `fgets(stdin)` loop spun a whole core at
       240 MHz whenever no PC was attached, so the chip never light-slept: 35–44 %/h. ESP-IDF
       6.0.2's stdin for the USB serial port returns an error at once when nothing is listening

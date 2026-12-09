@@ -29,6 +29,10 @@ Needs pyserial (it's in the ESP-IDF Python environment; or `pip install pyserial
 import argparse
 import csv
 import datetime
+import glob
+import os
+import shutil
+import subprocess
 import sys
 import time
 
@@ -52,6 +56,12 @@ RESET_REASONS = ["unknown", "power on", "external pin", "software restart", "CRA
 FLAG_USB, FLAG_CHARGING, FLAG_SCREEN_ON, FLAG_RESTING = 1, 2, 4, 8
 MODES = ["sleep", "40MHz", "80MHz", "240MHz"]
 WAKE_CAUSES = ["timer", "pin", "bt", "other"]
+
+# To turn crash addresses into function names (only right if the watch still
+# runs the firmware in build/).
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ELF = os.path.join(REPO, "build", "plonkwatch.elf")
+ADDR2LINE = "xtensa-esp32s3-elf-addr2line"
 
 
 def ask_for_report(link: serial.Serial) -> bool:
@@ -121,6 +131,10 @@ def parse_record(text: str) -> dict:
     fields["locks"], fields["tasks"] = lock_text, task_text
     record = {key: int(fields[key]) for key in
               ("seq", "boot", "reason", "reset", "flags", "pct", "mv", "unix", "up_ms", "sleeps", "rejects")}
+    record["crash"] = None
+    if "crash" in fields:   # boot records after a crash: task,pc,caller,caller's caller
+        task, *frames = fields["crash"].split(",")
+        record["crash"] = (task, [int(f, 16) for f in frames if int(f, 16)])
     record["modes"] = [int(x) for x in fields["modes"].split(",")]
     record["wakes"] = [int(x) for x in fields["wakes"].split(",")]
     record["pins"] = [int(x) for x in fields["pins"].split(",")]
@@ -144,6 +158,34 @@ def lock_delta(start: dict, end: dict, name: str) -> tuple[int, float]:
     if taken1 < taken0 or held1 < held0:
         return taken1, held1 / 1000   # deleted and re-created in between: count from 0
     return taken1 - taken0, (held1 - held0) / 1000
+
+
+def find_addr2line() -> str | None:
+    found = shutil.which(ADDR2LINE)
+    if found:
+        return found
+    tools = sorted(glob.glob(os.path.expanduser(f"~/.espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/{ADDR2LINE}")))
+    return tools[-1] if tools else None
+
+
+def name_addresses(addresses: list[int]) -> list[str]:
+    """'function (file.c:line)' for each address, or the bare address."""
+    bare = [f"0x{a:08x}" for a in addresses]
+    tool = find_addr2line()
+    if not tool or not os.path.exists(ELF):
+        return bare
+    try:
+        out = subprocess.run([tool, "-pfC", "-e", ELF, *bare], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return bare
+    names = []
+    for address, line in zip(bare, out.splitlines()):
+        function, _, where = line.partition(" at ")
+        if function.startswith("??"):
+            names.append(address)
+        else:
+            names.append(f"{function} ({os.path.basename(where)})")
+    return names if len(names) == len(bare) else bare
 
 
 def when(record: dict) -> str:
@@ -185,6 +227,9 @@ def print_log(pins: list[str], records: list[dict], boots_to_show: int) -> None:
         print()
         print(f"boot {boot}: started by {RESET_REASONS[first['reset']] if first['reset'] < len(RESET_REASONS) else first['reset']}"
               f", first record at {when(first)} ({first['pct']}%, {first['mv']} mV)")
+        if first["crash"]:
+            task, frames = first["crash"]
+            print(f"  the boot before died in task \"{task}\" at " + " <- ".join(name_addresses(frames)))
         if len(rows) < 2:
             continue
         print(f"  {'time':>5} {'batt':>9} {'used':>4} {'sleep':>6} {'240MHz':>6} {'screen on':>12} "
@@ -243,13 +288,14 @@ def save_csv(path: str, pins: list[str], records: list[dict]) -> None:
         writer = csv.writer(out)
         writer.writerow(["seq", "boot", "reason", "reset", "flags", "pct", "mv", "unix", "up_ms",
                          *[f"{m}_ms" for m in MODES], "sleeps", "rejects", *[f"wake_{c}" for c in WAKE_CAUSES],
-                         *[f"pin_{p}" for p in pins], "locks", "tasks"])
+                         *[f"pin_{p}" for p in pins], "locks", "tasks", "crash"])
         for r in records:
             writer.writerow([r["seq"], r["boot"], r["reason"], r["reset"], r["flags"], r["pct"], r["mv"], r["unix"],
                              r["up_ms"], *r["modes"], r["sleeps"], r["rejects"], *r["wakes"],
                              *r["pins"][:len(pins)],
                              ";".join(f"{n}:{t}:{h}" for n, (t, h) in r["locks"].items()),
-                             ";".join(f"{n}:{ms}" for n, ms in r["tasks"].items())])
+                             ";".join(f"{n}:{ms}" for n, ms in r["tasks"].items()),
+                             ",".join([r["crash"][0], *(f"0x{f:08x}" for f in r["crash"][1])]) if r["crash"] else ""])
 
 
 def main() -> int:

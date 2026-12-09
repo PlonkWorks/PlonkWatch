@@ -71,6 +71,14 @@ static void handle_line(char *line)
         return;
     }
 
+    // Crash on purpose, to check that a crash reaches the battery diary
+    // (power_log.c copies it from the core dump at the next boot).
+    if (strcmp(line, "crash") == 0) {
+        printf("dev_console: crashing on purpose\n");
+        fflush(stdout);
+        abort();
+    }
+
     if (line[0] != '\0') {
         printf("dev_console: unknown command \"%s\"\n", line);
     }
@@ -123,6 +131,6 @@ esp_err_t dev_console_start(const dev_console_callbacks_t *callbacks)
     BaseType_t created = xTaskCreate(console_task, "dev_console", TASK_STACK_BYTES, NULL, TASK_PRIORITY, NULL);
     ESP_RETURN_ON_FALSE(created == pdPASS, ESP_ERR_NO_MEM, TAG, "task create");
 
-    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>, power, powerlog, timediag, pmic)");
+    ESP_LOGI(TAG, "Listening on USB serial (commands: settime <unix_seconds>, settz <posix_tz>, power, powerlog, timediag, pmic, crash)");
     return ESP_OK;
 }
