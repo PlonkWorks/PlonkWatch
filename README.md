@@ -134,4 +134,35 @@ You normally only need to do this once:
 - **The time** lives in the battery-backed clock chip, so it survives resets, reflashing and
   power-offs.
 - **The timezone** is saved in the watch's settings storage (NVS), so it survives resets and
-  ordinary reflashing. An `idf.py erase-flash` wipes it.
+  reflashing, from `idf.py` or from the web flasher. An `idf.py erase-flash` wipes it, and so
+  does ticking the web flasher's "erase" option.
+
+## Releasing
+
+Firmware is distributed through **PlonkFlash** at <https://flash.plonklab.com/p/plonkwatch>: open it
+in Chrome or Edge, plug in the watch, press Flash. Flashing keeps the settings, the timezone and
+the phone pairing, because `partitions.csv` puts them behind the app, out of the image's reach.
+Ticking the flasher's "erase" option wipes everything, as you'd expect. The firmware only runs on
+the **Waveshare ESP32-S3-Touch-AMOLED-2.06**.
+
+**To ship:**
+
+1. Bump `./version.txt` on `develop` (plain `MAJOR.MINOR.PATCH`), then merge `develop` → `main`.
+2. `.github/workflows/release.yml` builds in Espressif's ESP-IDF v6.0.2 container and uploads
+   `PlonkWatch-factory-x.y.z.bin` (the complete install, written at 0x0) and
+   `PlonkWatch-Launcher-x.y.z.bin` (the app alone), then opens an issue
+   **"🔏 Sign PlonkWatch x.y.z"** with the exact command. It builds whenever the version
+   **isn't published yet** on flash.plonklab.com (`tools/release_gate.sh`):
+   - **Already published:** a merge builds nothing. A published version is never rebuilt.
+   - **Not published yet:** every merge to `main` builds it again, so a fix that lands after the
+     release merge is still in what gets signed. The new Sign issue replaces the old one.
+   - **Server can't be reached:** the run fails instead of guessing. Re-run it later.
+3. Run that command. It starts PlonkFlash's `sign.yml`, which checks that the build really came
+   from this repo's `main`, then waits for your **approval** of the version, commit and sha256s.
+4. Approve. It signs with the release key, publishes, and checks the release is live.
+
+Nothing in this repo can sign or publish: no key, no token. An optional `RELEASE_NOTES` file in
+the repo root (up to 1000 characters) is shown with the release on the site.
+
+To make the same two images from a local build: `idf.py build && tools/package_release.sh`
+(they land in `dist/`).
