@@ -3,8 +3,8 @@
 #include "app_manager.h"
 #include "theme.h"
 
-// Look: PlonkLab neon. Big friendly glow tiles, one per app (only a handful,
-// so the glow is affordable; see theme.h).
+// Look: PlonkWorks (theme.h). One square ruled frame per app, the icon in
+// copper; the frame washes copper while pressed.
 #define ROW_HEIGHT        72
 #define SIDE_MARGIN       24
 #define TITLE_TOP         24
@@ -35,8 +35,14 @@ void launcher_build(lv_obj_t *screen, const watch_app_t *const apps[], size_t ap
     for (size_t i = 0; i < app_count; i++) {
         lv_obj_t *row = lv_list_add_button(list, apps[i]->icon, apps[i]->name);
         lv_obj_set_height(row, ROW_HEIGHT);
-        lv_obj_add_style(row, theme_style_tile(THEME_ROLE_DATA), 0);
-        lv_obj_add_style(row, theme_style_wash(THEME_ROLE_DATA), LV_STATE_PRESSED);
+        // Icon and name sit in the middle of the row's height, a margin in from its edge.
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(row, THEME_SPACE_M, 0);
+        lv_obj_set_style_pad_column(row, THEME_SPACE_M, 0);
+        lv_obj_add_style(row, theme_style_tile(THEME_ROLE_RULE), 0);
+        lv_obj_add_style(row, theme_style_wash(THEME_ROLE_BRAND), LV_STATE_PRESSED);
+        // lv_list_add_button puts the icon first: color it as the action it is.
+        theme_text_role(lv_obj_get_child(row, 0), THEME_ROLE_BRAND);
         theme_text_font(row, THEME_FONT_BODY);
         // The app pointer is static (it lives in apps/), so it's safe as user data.
         lv_obj_add_event_cb(row, on_app_clicked, LV_EVENT_CLICKED, (void *)apps[i]);

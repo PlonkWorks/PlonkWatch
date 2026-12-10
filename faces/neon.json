@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "name": "Neon",
+  "author": "PlonkLab",
+  "colors": {
+    "cyan": "#00e5ff",
+    "pink": "#ff2ec4",
+    "amber": "#ffb020",
+    "red": "#ff5c5c",
+    "black": "#000000"
+  },
+  "elements": [
+    {"type": "text", "text": "{month}", "font": "label", "size": 50, "color": "cyan", "x": 24, "y": 22},
+    {"type": "text", "text": "MONTH", "font": "label", "size": 17, "letter_spacing": 1, "color": "pink", "x": 24, "y": 86},
+    {"type": "text", "text": "{day_padded}", "font": "label", "size": 50, "color": "cyan", "x": 170, "y": 22},
+    {"type": "text", "text": "DAY", "font": "label", "size": 17, "letter_spacing": 1, "color": "pink", "x": 170, "y": 86},
+    {"type": "rect", "x": 386, "y": 38, "width": 104, "height": 48, "radius": 14, "anchor": "top_right", "border": {"color": "pink", "width": 2}},
+    {"type": "text", "text": "{weekday}", "font": "label", "size": 34, "color": "pink", "x": 334, "y": 61, "anchor": "center"},
+    {"type": "rect", "x": 24, "y": 114, "width": 362, "height": 3, "color": "cyan"},
+    {"type": "rect", "x": 24, "y": 130, "width": 76, "height": 40, "radius": 12, "color": "pink", "show_when": "clock_12_hour", "states": [{"when": "!clock_set", "hidden": true}]},
+    {"type": "text", "text": "{ampm}", "font": "label", "size": 26, "color": "black", "x": 62, "y": 150, "anchor": "center", "show_when": "clock_12_hour"},
+    {"type": "text", "text": "{hour}:{minute}", "font": "display", "size": 136, "letter_spacing": -2, "color": "cyan", "x": 205, "y": 244, "anchor": "center"},
+    {"type": "text", "text": "{icon_phone}", "font": "symbols", "size": 24, "color": "cyan", "x": 24, "y": 322, "show_when": "phone_connected"},
+    {"type": "text", "text": "{second}", "font": "mono", "size": 26, "color": "pink", "x": 386, "y": 320, "anchor": "top_right"},
+    {"type": "line", "x": 24, "y": 372, "width": 3, "color": "cyan", "points": [[0, 100], [40, 0], [322, 0], [362, 100]]},
+    {"type": "line", "x": 24, "y": 372, "width": 3, "color": "cyan", "points": [[181, 0], [181, 100]]},
+    {"type": "text", "text": "BATTERY", "font": "label", "size": 17, "letter_spacing": 1, "color": "pink", "x": 127, "y": 382, "anchor": "top", "states": [{"when": "charging", "text": "CHARGING"}]},
+    {"type": "text", "text": "{battery}%", "font": "label", "size": 50, "color": "cyan", "x": 127, "y": 400, "anchor": "top", "states": [{"when": "battery_critical", "color": "red"}, {"when": "battery_low", "color": "amber"}]},
+    {"type": "text", "text": "NEW", "font": "label", "size": 17, "letter_spacing": 1, "color": "pink", "x": 283, "y": 382, "anchor": "top"},
+    {"type": "text", "text": "{icon_bell} {unread}", "font": "symbols", "size": 48, "color": "cyan", "x": 283, "y": 408, "anchor": "top", "states": [{"when": "unread", "color": "pink"}]}
+  ]
+}

@@ -4,15 +4,17 @@
 // Adding a setting: add it to components/settings first, then a row here:
 //   add_switch_row()  for on/off
 //   add_choice_row()  for one of a few values (tap the row to step through them)
+// The watch face has its own row (add_face_row): its values are names, from face_store.
 
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "face_store.h"
 #include "settings.h"
 #include "theme.h"
 #include "watch_app.h"
 
-// Look: PlonkLab neon. Each setting is a card row: name + hint on the left,
+// Look: PlonkWorks (theme.h). Each setting is a card row: name + hint on the left,
 // control on the right.
 #define SIDE_MARGIN   THEME_SPACE_L
 #define HEADER_TOP    THEME_SPACE_L
@@ -145,20 +147,47 @@ static void on_choice_row_clicked(lv_event_t *event)
     show_choice(lv_obj_get_child(row, -1), setting);
 }
 
-// A row showing the current value on the right, in cyan; tap it to change.
+// A row showing the current value on the right, as a value (mono, copper:
+// it is also what a tap changes); tap the row to change it.
 static void add_choice_row(lv_obj_t *list, const char *name, const char *hint, const choice_setting_t *setting)
 {
     lv_obj_t *row = add_row(list, name, hint);
-    lv_obj_add_style(row, theme_style_wash(THEME_ROLE_DATA), LV_STATE_PRESSED);
+    lv_obj_add_style(row, theme_style_wash(THEME_ROLE_BRAND), LV_STATE_PRESSED);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t *value_label = lv_label_create(row);
-    theme_text_font(value_label, THEME_FONT_BODY);
-    theme_text_role(value_label, THEME_ROLE_DATA);
+    theme_text_font(value_label, THEME_FONT_VALUE);
+    theme_text_role(value_label, THEME_ROLE_BRAND);
     show_choice(value_label, setting);
 
     // The setting struct is static, so it's safe as user data.
     lv_obj_add_event_cb(row, on_choice_row_clicked, LV_EVENT_CLICKED, (void *)setting);
+}
+
+// Runs in the LVGL task: the "Watch face" row was tapped, so step to the next
+// face (wrapping round). The watch face app loads it the next time it opens.
+static void on_face_row_clicked(lv_event_t *event)
+{
+    lv_obj_t *row = lv_event_get_current_target(event);
+    const size_t next = (face_store_index_of(settings_watch_face()) + 1) % face_store_count();
+    settings_set_watch_face(face_store_id(next));
+    // The value label is the row's last child (added last in add_face_row).
+    lv_label_set_text(lv_obj_get_child(row, -1), face_store_name(next));
+}
+
+// A row showing the chosen watch face's name on the right; tap it to change.
+static void add_face_row(lv_obj_t *list)
+{
+    lv_obj_t *row = add_row(list, "Watch face", "Tap for the next one");
+    lv_obj_add_style(row, theme_style_wash(THEME_ROLE_BRAND), LV_STATE_PRESSED);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *value_label = lv_label_create(row);
+    theme_text_font(value_label, THEME_FONT_BODY);
+    theme_text_role(value_label, THEME_ROLE_BRAND);
+    lv_label_set_text(value_label, face_store_name(face_store_index_of(settings_watch_face())));
+
+    lv_obj_add_event_cb(row, on_face_row_clicked, LV_EVENT_CLICKED, NULL);
 }
 
 static void settings_open(lv_obj_t *screen)
@@ -181,8 +210,9 @@ static void settings_open(lv_obj_t *screen)
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
+    add_face_row(list);
     add_switch_row(list, "24-hour clock", "Off: 1:05 PM    On: 13:05", &CLOCK_24_HOUR);
-    add_choice_row(list, "Screen timeout", "Off after no touch. Tap to change", &SCREEN_TIMEOUT);
+    add_choice_row(list, "Screen timeout", "Screen off after no touch", &SCREEN_TIMEOUT);
     add_switch_row(list, "Raise to wake", "Lift your wrist to look", &RAISE_TO_WAKE);
     add_switch_row(list, "Tap to wake", "Touch the dark screen to turn it on", &TAP_TO_WAKE);
 }

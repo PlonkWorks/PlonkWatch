@@ -21,12 +21,11 @@
 #include "watch_events.h"
 #include "watch_ui.h"
 
-// Look: PlonkLab neon (theme.h). Rows are theme "cards" (no glow: a list of
-// up to 20 glowing rows would stutter while scrolling); the two buttons are
-// glow tiles. Colors by role:
-//   app + time  cyan (data), or pink while the notification is new
+// Look: PlonkWorks (theme.h). Rows are theme cards; the two buttons are ruled
+// frames. Colors by role:
+//   app + time  turquoise (data), or copper while the notification is new
 //   title       text            body preview  muted
-//   Back        cyan tile       Dismiss       red tile (destructive)
+//   Back        plain frame     Dismiss       red frame (destructive)
 #define SIDE_MARGIN       THEME_SPACE_L
 #define HEADER_TOP        THEME_SPACE_L
 #define LIST_TOP          72
@@ -152,7 +151,7 @@ static void on_detail_gesture(lv_event_t *event)
     }
 }
 
-// A glow-tile button whose border, glow and pressed fill are `role`'s color.
+// A framed button whose rule and pressed fill are `role`'s color.
 static lv_obj_t *add_button(lv_obj_t *parent, const char *text, theme_role_t role, lv_event_cb_t on_click)
 {
     lv_obj_t *button = lv_button_create(parent);
@@ -228,7 +227,7 @@ static void show_detail(int32_t id)
     lv_obj_set_style_pad_column(buttons, ROW_GAP, 0);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(buttons, LV_OBJ_FLAG_SCROLLABLE);
-    add_button(buttons, LV_SYMBOL_LEFT " Back", THEME_ROLE_DATA, on_back_clicked);
+    add_button(buttons, LV_SYMBOL_LEFT " Back", THEME_ROLE_RULE, on_back_clicked);
     add_button(buttons, LV_SYMBOL_TRASH " Dismiss", THEME_ROLE_ERROR, on_dismiss_clicked);
 }
 
@@ -246,7 +245,7 @@ static void add_row(const notification_t *notification)
     lv_obj_t *row = lv_obj_create(s_list);
     lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_add_style(row, theme_style_card(), 0);
-    lv_obj_add_style(row, theme_style_wash(THEME_ROLE_DATA), LV_STATE_PRESSED);
+    lv_obj_add_style(row, theme_style_wash(THEME_ROLE_BRAND), LV_STATE_PRESSED);
     lv_obj_set_style_pad_all(row, ROW_PADDING, 0);
     lv_obj_set_style_pad_row(row, 4, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);

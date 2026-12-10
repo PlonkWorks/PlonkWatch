@@ -11,6 +11,8 @@ Smartwatch firmware (ESP-IDF) for the **Waveshare ESP32-S3-Touch-AMOLED-2.06**.
 - **[docs/architecture.md](docs/architecture.md)** describes how the firmware is built: layers,
   design rules (events, app interface, display lock, one I²C bus), the power model, and the
   Gadgetbridge protocol. Follow its rules; if a change needs to break one, say so and update the doc.
+- **[docs/making-a-face.md](docs/making-a-face.md)**: how a watch face is made (a JSON file, previewed on
+  the PC). Keep its tables in step with `components/face_engine`.
 - **[docs/adding-an-app.md](docs/adding-an-app.md)**: how to add a feature (an app). Use its template
   and rules; keep it accurate if the framework changes.
 

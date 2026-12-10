@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "name": "Dial",
+  "author": "PlonkWorks",
+  "colors": {
+    "ink": "#f3e9d2",
+    "muted": "#b2a690",
+    "copper": "#ff8a4b",
+    "trace": "#4fd3c8",
+    "mustard": "#f2b43a",
+    "on_mustard": "#221d17",
+    "rule": "#7b715f",
+    "danger": "#ff8b7e"
+  },
+  "elements": [
+    {"type": "stripes", "x": 40, "y": 60, "width": 330, "height": 352, "pitch": 12, "thickness": 3, "color": "rule"},
+    {"type": "circle", "x": 205, "y": 236, "diameter": 330, "color": "#000000"},
+    {"type": "circle", "x": 205, "y": 236, "diameter": 306, "color": "mustard"},
+    {"type": "group", "x": 205, "y": 83, "width": 153, "height": 153, "elements": [{"type": "circle", "x": 0, "y": 153, "diameter": 306, "color": "copper"}]},
+    {"type": "circle", "x": 205, "y": 236, "diameter": 200, "color": "#000000"},
+    {"type": "arc", "x": 205, "y": 236, "diameter": 176, "width": 8, "source": "battery", "color": "trace", "track_color": "#29241d", "states": [{"when": "battery_low", "color": "danger"}]},
+    {"type": "text", "text": "{day}", "font": "display", "size": 40, "color": "ink", "x": 205, "y": 282, "anchor": "center"},
+    {"type": "text", "text": "{weekday}", "font": "label", "size": 18, "uppercase": true, "letter_spacing": 2, "color": "muted", "x": 205, "y": 192, "anchor": "center"},
+    {"type": "hand", "x": 205, "y": 236, "source": "hour", "length": 78, "tail": 0, "width": 14, "color": "ink"},
+    {"type": "hand", "x": 205, "y": 236, "source": "minute", "length": 128, "tail": 0, "width": 8, "color": "ink"},
+    {"type": "hand", "x": 205, "y": 236, "source": "second", "length": 140, "tail": 26, "width": 3, "color": "copper"},
+    {"type": "circle", "x": 205, "y": 236, "diameter": 20, "color": "copper"},
+    {"type": "text", "text": "{hour}:{minute}", "font": "mono", "size": 30, "color": "ink", "x": 205, "y": 452, "anchor": "center"},
+    {"type": "text", "text": "{icon_bell} {unread}", "font": "symbols", "size": 24, "color": "copper", "x": 330, "y": 452, "anchor": "right", "show_when": "unread"},
+    {"type": "text", "text": "{icon_phone}", "font": "symbols", "size": 24, "color": "muted", "x": 80, "y": 452, "anchor": "left", "show_when": "phone_connected"}
+  ]
+}

@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include <string.h>
+
 #include "esp_check.h"
 #include "esp_log.h"
 #include "nvs.h"
@@ -15,6 +17,7 @@ static const char *TAG = "settings";
 #define NVS_KEY_SCREEN_TIMEOUT "screen_off_s"
 #define NVS_KEY_TAP_TO_WAKE    "tap_wake"
 #define NVS_KEY_RAISE_TO_WAKE  "raise_wake"
+#define NVS_KEY_WATCH_FACE     "watch_face"
 
 // The defaults, used until you change something.
 #define DEFAULT_CLOCK_24_HOUR     false   // 12-hour (Aaron, 2026-11-13)
@@ -29,6 +32,9 @@ static bool    s_clock_24_hour    = DEFAULT_CLOCK_24_HOUR;
 static uint8_t s_screen_timeout_s = DEFAULT_SCREEN_TIMEOUT_S;
 static bool    s_tap_to_wake      = DEFAULT_TAP_TO_WAKE;
 static bool    s_raise_to_wake    = DEFAULT_RAISE_TO_WAKE;
+// Only the LVGL task (the Settings app) writes this, and only the LVGL task
+// (the watch face) reads it, so a half-written string is never seen.
+static char    s_watch_face[SETTINGS_WATCH_FACE_LENGTH] = "";
 
 static bool is_timeout_choice(uint8_t seconds)
 {
@@ -77,6 +83,10 @@ esp_err_t settings_init(void)
         s_raise_to_wake = load_u8(nvs, NVS_KEY_RAISE_TO_WAKE, DEFAULT_RAISE_TO_WAKE) != 0;
         const uint8_t timeout = load_u8(nvs, NVS_KEY_SCREEN_TIMEOUT, DEFAULT_SCREEN_TIMEOUT_S);
         s_screen_timeout_s = is_timeout_choice(timeout) ? timeout : DEFAULT_SCREEN_TIMEOUT_S;
+        size_t face_length = sizeof(s_watch_face);
+        if (nvs_get_str(nvs, NVS_KEY_WATCH_FACE, s_watch_face, &face_length) != ESP_OK) {
+            s_watch_face[0] = '\0';   // never chosen: the first face
+        }
         nvs_close(nvs);
     }
     // (nvs_open fails on a fresh watch: nothing saved yet, so the defaults stand.)
@@ -143,4 +153,31 @@ esp_err_t settings_set_raise_to_wake(bool enabled)
     }
     s_raise_to_wake = enabled;
     return changed_save(NVS_KEY_RAISE_TO_WAKE, enabled);
+}
+
+const char *settings_watch_face(void)
+{
+    return s_watch_face;
+}
+
+esp_err_t settings_set_watch_face(const char *face_id)
+{
+    if (strlen(face_id) >= sizeof(s_watch_face)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (strcmp(face_id, s_watch_face) == 0) {
+        return ESP_OK;
+    }
+    strcpy(s_watch_face, face_id);
+    watch_events_post(WATCH_EVENT_SETTINGS_CHANGED, NULL, 0);
+
+    nvs_handle_t nvs;
+    ESP_RETURN_ON_ERROR(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs), TAG, "NVS open");
+    esp_err_t err = nvs_set_str(nvs, NVS_KEY_WATCH_FACE, face_id);
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+    ESP_RETURN_ON_ERROR(err, TAG, "NVS save %s", NVS_KEY_WATCH_FACE);
+    return ESP_OK;
 }

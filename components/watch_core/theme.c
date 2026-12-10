@@ -2,40 +2,52 @@
 
 #include <stdbool.h>
 
+#include "face_engine.h"    // the TrueType fonts (face_fonts_*)
 #include "lvgl_private.h"   // lv_obj_t internals, to see which styles an object already has
 
 // --- The palette ------------------------------------------------------------
 //
-// PlonkLab UI Style Guide section 1, "Dialect B" (Aaron's locked standard,
-// 2026-09-28). The ONLY color literals in the firmware. Order matches theme_role_t.
+// The PlonkWorks design system's "Shop" (dark) theme. The ONLY color literals
+// in the firmware besides face files. Order matches theme_role_t.
 //
 // One watch-specific difference: the background is TRUE black, not the
-// guide's #0a0618. On an AMOLED a black pixel is switched off, so it costs no
-// power and blends into the bezel (Aaron's call, 2026-11-13).
+// system's ground #17140f. On an AMOLED a black pixel is switched off, so it
+// costs no power and blends into the bezel (Aaron's call, 2026-11-13).
 static const uint32_t PALETTE_RGB[THEME_ROLE_COUNT] = {
-    [THEME_ROLE_BG]     = 0x000000,   // style guide: 0x0A0618 (see above)
-    [THEME_ROLE_PANEL]  = 0x150F22,
-    [THEME_ROLE_FIELD]  = 0x1C1428,
-    [THEME_ROLE_TEXT]   = 0xE8E2F0,
-    [THEME_ROLE_MUTED]  = 0x8D84A0,
-    [THEME_ROLE_BRAND]  = 0xFF2EC4,
-    [THEME_ROLE_DATA]   = 0x00E5FF,
-    [THEME_ROLE_ACCENT] = 0xB14DFF,
-    [THEME_ROLE_OK]     = 0x37E0A6,
-    [THEME_ROLE_WARN]   = 0xFFB020,
-    [THEME_ROLE_ERROR]  = 0xFF5C5C,
+    [THEME_ROLE_BG]       = 0x000000,   // design system: 0x17140F (see above)
+    [THEME_ROLE_PANEL]    = 0x1F1B15,   // surface
+    [THEME_ROLE_FIELD]    = 0x29241D,   // raised
+    [THEME_ROLE_TEXT]     = 0xF3E9D2,   // ink
+    [THEME_ROLE_MUTED]    = 0xB2A690,   // ink-muted
+    [THEME_ROLE_BRAND]    = 0xFF8A4B,   // copper
+    [THEME_ROLE_DATA]     = 0x4FD3C8,   // trace
+    [THEME_ROLE_ACCENT]   = 0xF2B43A,   // mustard
+    [THEME_ROLE_OK]       = 0x4FD3C8,   // trace (success is an alias of it)
+    [THEME_ROLE_WARN]     = 0xF0B444,   // warn
+    [THEME_ROLE_ERROR]    = 0xFF8B7E,   // danger
+    [THEME_ROLE_RULE]     = 0x7B715F,   // border-strong
+    [THEME_ROLE_HAIRLINE] = 0x3D372D,   // border
 };
 
-// Opacities (same values as TentacleMonster, the reference implementation).
-#define TILE_FILL_OPA     180   // translucent tile fill over the background
-#define CARD_EDGE_OPA     90    // faint neon edge on cards (~35%)
 #define PRESSED_WASH_OPA  90    // ~35% role-colored fill while pressed
 
-static const lv_font_t *const FONTS[THEME_FONT_COUNT] = {
-    [THEME_FONT_SMALL] = &lv_font_montserrat_16,
-    [THEME_FONT_BODY]  = &lv_font_montserrat_24,
-    [THEME_FONT_HUGE]  = &lv_font_montserrat_48,
+// The type scale: a font family (as registered with the face engine's fonts)
+// and a pixel size. The icons (LV_SYMBOL_*) are not in Jost or Plex, so each
+// font falls back to the built-in Montserrat of about its size for those.
+typedef struct {
+    const char *family;
+    int32_t size;
+    const lv_font_t *icons;
+} font_spec_t;
+
+static const font_spec_t FONT_SPECS[THEME_FONT_COUNT] = {
+    [THEME_FONT_SMALL] = {"label",   18, &lv_font_montserrat_16},
+    [THEME_FONT_BODY]  = {"label",   24, &lv_font_montserrat_24},
+    [THEME_FONT_HUGE]  = {"display", 48, &lv_font_montserrat_48},
+    [THEME_FONT_VALUE] = {"mono",    22, &lv_font_montserrat_24},
 };
+
+static const lv_font_t *s_fonts[THEME_FONT_COUNT];
 
 // --- Shared styles ------------------------------------------------------------
 
@@ -67,59 +79,69 @@ void theme_init(void)
     }
     s_built = true;
 
+    // Fonts first: the screen style needs the body font.
+    theme_fonts_register();
+    for (int font = 0; font < THEME_FONT_COUNT; font++) {
+        lv_font_t *created = face_fonts_create(FONT_SPECS[font].family, FONT_SPECS[font].size);
+        if (created != NULL) {
+            created->fallback = FONT_SPECS[font].icons;
+            s_fonts[font] = created;
+        } else {
+            s_fonts[font] = FONT_SPECS[font].icons;   // no TrueType data: still readable
+        }
+    }
+
     lv_style_init(&s_screen);
     lv_style_set_bg_color(&s_screen, role_color(THEME_ROLE_BG));
     lv_style_set_bg_opa(&s_screen, LV_OPA_COVER);
     lv_style_set_text_color(&s_screen, role_color(THEME_ROLE_TEXT));
-    lv_style_set_text_font(&s_screen, FONTS[THEME_FONT_BODY]);
+    lv_style_set_text_font(&s_screen, s_fonts[THEME_FONT_BODY]);
 
-    // Cards: no glow. A glow on every row of a long list is expensive to
-    // redraw while scrolling (TentacleMonster found the same), and visually loud.
+    // Cards: flat, square, a hairline edge. No shadow anywhere in this look:
+    // depth comes from overlap, and flat rows also scroll fastest.
     lv_style_init(&s_card);
     lv_style_set_radius(&s_card, THEME_RADIUS);
     lv_style_set_bg_color(&s_card, role_color(THEME_ROLE_PANEL));
     lv_style_set_bg_opa(&s_card, LV_OPA_COVER);
-    lv_style_set_border_width(&s_card, THEME_BORDER);
-    lv_style_set_border_color(&s_card, role_color(THEME_ROLE_DATA));
-    lv_style_set_border_opa(&s_card, CARD_EDGE_OPA);
+    lv_style_set_border_width(&s_card, THEME_HAIRLINE);
+    lv_style_set_border_color(&s_card, role_color(THEME_ROLE_HAIRLINE));
+    lv_style_set_border_opa(&s_card, LV_OPA_COVER);
     lv_style_set_shadow_width(&s_card, 0);
 
-    // Switch: dark track with a faint edge; fills cyan and glows when on.
+    // Switch: a squared dark track with a rule edge; fills copper when on.
     lv_style_init(&s_switch_track);
+    lv_style_set_radius(&s_switch_track, THEME_RADIUS_CONTROL);
     lv_style_set_bg_color(&s_switch_track, role_color(THEME_ROLE_FIELD));
     lv_style_set_bg_opa(&s_switch_track, LV_OPA_COVER);
     lv_style_set_border_width(&s_switch_track, THEME_BORDER);
-    lv_style_set_border_color(&s_switch_track, role_color(THEME_ROLE_MUTED));
-    lv_style_set_border_opa(&s_switch_track, CARD_EDGE_OPA);
+    lv_style_set_border_color(&s_switch_track, role_color(THEME_ROLE_RULE));
+    lv_style_set_border_opa(&s_switch_track, LV_OPA_COVER);
 
     lv_style_init(&s_switch_on);
-    lv_style_set_bg_color(&s_switch_on, role_color(THEME_ROLE_DATA));
+    lv_style_set_radius(&s_switch_on, THEME_RADIUS_CONTROL);
+    lv_style_set_bg_color(&s_switch_on, role_color(THEME_ROLE_BRAND));
     lv_style_set_bg_opa(&s_switch_on, LV_OPA_COVER);
-    lv_style_set_shadow_width(&s_switch_on, THEME_GLOW);
-    lv_style_set_shadow_color(&s_switch_on, role_color(THEME_ROLE_DATA));
-    lv_style_set_shadow_opa(&s_switch_on, LV_OPA_50);
+    lv_style_set_shadow_width(&s_switch_on, 0);
 
     lv_style_init(&s_switch_knob);
+    lv_style_set_radius(&s_switch_knob, THEME_RADIUS_CONTROL);
     lv_style_set_bg_color(&s_switch_knob, role_color(THEME_ROLE_TEXT));
     lv_style_set_bg_opa(&s_switch_knob, LV_OPA_COVER);
 
     for (int role = 0; role < THEME_ROLE_COUNT; role++) {
         const lv_color_t color = role_color((theme_role_t)role);
 
-        // Glow tile (style guide section 5): radius 14, 2 px border, glow 10 at 50%.
+        // Frame: square, a 2 px rule in the role's color, a flat Panel fill.
         lv_style_init(&s_tile[role]);
-        lv_style_set_radius(&s_tile[role], THEME_RADIUS);
+        lv_style_set_radius(&s_tile[role], THEME_RADIUS_CONTROL);
         lv_style_set_border_width(&s_tile[role], THEME_BORDER);
         lv_style_set_border_color(&s_tile[role], color);
         lv_style_set_border_opa(&s_tile[role], LV_OPA_COVER);
-        lv_style_set_shadow_width(&s_tile[role], THEME_GLOW);
-        lv_style_set_shadow_spread(&s_tile[role], 0);
-        lv_style_set_shadow_offset_x(&s_tile[role], 0);
-        lv_style_set_shadow_offset_y(&s_tile[role], 0);
-        lv_style_set_shadow_color(&s_tile[role], color);
-        lv_style_set_shadow_opa(&s_tile[role], LV_OPA_50);
-        lv_style_set_bg_color(&s_tile[role], role_color(THEME_ROLE_BG));
-        lv_style_set_bg_opa(&s_tile[role], TILE_FILL_OPA);
+        // All four sides: LVGL's own list rows come with a bottom edge only.
+        lv_style_set_border_side(&s_tile[role], LV_BORDER_SIDE_FULL);
+        lv_style_set_shadow_width(&s_tile[role], 0);
+        lv_style_set_bg_color(&s_tile[role], role_color(THEME_ROLE_PANEL));
+        lv_style_set_bg_opa(&s_tile[role], LV_OPA_COVER);
         lv_style_set_text_color(&s_tile[role], role_color(THEME_ROLE_TEXT));
 
         lv_style_init(&s_wash[role]);
@@ -138,7 +160,8 @@ lv_color_t theme_color(theme_role_t role)
 
 const lv_font_t *theme_font(theme_font_t font)
 {
-    return (font >= 0 && font < THEME_FONT_COUNT) ? FONTS[font] : FONTS[THEME_FONT_BODY];
+    theme_init();
+    return s_fonts[(font >= 0 && font < THEME_FONT_COUNT) ? font : THEME_FONT_BODY];
 }
 
 // Does `obj` already have this shared style (in its default state)?
@@ -184,7 +207,7 @@ lv_style_t *theme_style_screen(void)
 lv_style_t *theme_style_tile(theme_role_t role)
 {
     theme_init();
-    return &s_tile[valid_role(role, THEME_ROLE_BRAND)];
+    return &s_tile[valid_role(role, THEME_ROLE_RULE)];
 }
 
 lv_style_t *theme_style_card(void)
@@ -196,7 +219,7 @@ lv_style_t *theme_style_card(void)
 lv_style_t *theme_style_wash(theme_role_t role)
 {
     theme_init();
-    return &s_wash[valid_role(role, THEME_ROLE_DATA)];
+    return &s_wash[valid_role(role, THEME_ROLE_BRAND)];
 }
 
 void theme_skin_switch(lv_obj_t *switch_obj)

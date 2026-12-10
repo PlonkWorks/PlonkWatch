@@ -53,6 +53,7 @@ A daily-wear smartwatch. It:
 | Board layer | **Waveshare BSP** `waveshare/esp32_s3_touch_amoled_2_06` ^2.0.0 | Covers display, touch, I²C, SD and audio. Shares its I²C bus via `bsp_i2c_get_handle()`. |
 | Phone link | **Gadgetbridge**, speaking the **Bangle.js protocol** | Open source (AGPL), F-Droid, no cloud. Officially supports any device that speaks this protocol. Gives notifications with IDs, two-way dismiss, time + timezone, and later music, weather, find-phone and alarms. |
 | Extensibility | **Built-in app modules** | Simple, fast and readable. Runtime-loadable apps would need an interpreter, costing RAM, battery and complexity. |
+| Watch faces | **Data files** drawn by one engine (`components/face_engine`, [making-a-face.md](making-a-face.md)) | Aaron, 2026-12-09: a face should be something you make and change without writing firmware. A face is a JSON list of elements, not code, so it needs no interpreter. The same engine is compiled on the PC (`tools/face_preview`) to draw a face before it is ever flashed. |
 | Screen | **Raise-to-wake**, fully off otherwise | The 400 mAh battery lasts about 1 h with the screen at full brightness. |
 | Alerts | **Buzz only; the screen stays off.** Raise your wrist or press PWR to see what came in. | Your choice whether to look (Aaron, 2026-11-13), and lighting the AMOLED is the expensive part. The motor is on GPIO18; it's not in Waveshare's docs and was found and verified 2026-11-13. A speaker beep stays available as an option. |
 | Charging | Limit charge current to **400 mA** (~1C) | The chip shipped at 1100 mA, too hard on a ~400 mAh LiPo. Matches Waveshare's own firmware. See hardware.md section 5. |
@@ -177,20 +178,27 @@ example, our AXP2101 driver). The IDF driver only locks single transfers.
 Clear names, comments that explain *why*, and no magic numbers. A pure-logic module (a parser,
 a store) gets host-side unit tests.
 
-### Rule 7: colors come from the theme, by role
-The look is Aaron's house standard, the **PlonkLab UI Style Guide** ("Dialect B" neon: cyan,
-pink and purple on black), implemented in `components/watch_core/theme.c`, the **only** file
-with color values in it.
-- Ask for a **role**, never a color: `theme_text_role(label, THEME_ROLE_DATA)`. Cyan = data,
-  pink = titles/alerts/"new", purple = secondary, green/amber/red = ok/warning/error, muted =
-  hints.
+### Rule 7: colors, fonts and shapes come from the theme, by role
+The look is the **PlonkWorks design system** (Aaron, 2026-12-09: the watch moved from the
+PlonkLab neon look to PlonkWorks): midcentury modern, flat color, square ruled frames, no
+shadows or glows, in the system's dark "Shop" theme. It is implemented in
+`components/watch_core/theme.c`, the **only** code with color values in it.
+- Ask for a **role**, never a color: `theme_text_role(label, THEME_ROLE_BRAND)`. Copper =
+  brand and action (titles, the thing a tap changes, "new", a switch that is on), turquoise =
+  live values and "all good", mustard = a shape fill and never text, amber/red = warning/error
+  and always next to a word, muted = hints.
 - Style through the **shared styles** (`theme_style_screen/tile/card/wash`,
-  `theme_skin_switch`), so a future Settings → Colors screen can re-theme everything live.
-- **Glow tiles** (2 px neon border + glow) for a handful of things on screen; **cards** (no
-  glow) for long scrolling lists, where a glow per row would stutter.
-- **One watch-specific change:** the background is **true black** `#000000`, not the
-  guide's `#0a0618`. AMOLED black pixels are off: no power, and the screen edge disappears into
+  `theme_skin_switch`), so the look changes in one place.
+- **Frames** (`theme_style_tile`: square, a 2 px rule) for the few things you tap; **cards**
+  (a hairline edge) for rows in a list. Boxes are square: roundness belongs to shapes.
+- **Type:** Jost for words, IBM Plex Mono for values (`THEME_FONT_VALUE`): a time, a
+  percentage, a version. Both are drawn from the TrueType files in `assets/fonts/`.
+- **Watch faces are the exception.** A face file (`faces/*.json`) carries its own palette, so a
+  face can be anything its author likes. Everything else follows the rule.
+- **One watch-specific change:** the background is **true black** `#000000`, not the system's
+  ground `#17140f`. AMOLED black pixels are off: no power, and the screen edge disappears into
   the bezel (Aaron, 2026-11-13: "I can barely tell a difference and it saves on battery").
+- **Look before you flash:** `tools/face_preview --ui launcher|kit` draws the real theme on the PC.
 
 ---
 

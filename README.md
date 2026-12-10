@@ -166,3 +166,33 @@ the repo root (up to 1000 characters) is shown with the release on the site.
 
 To make the same two images from a local build: `idf.py build && tools/package_release.sh`
 (they land in `dist/`).
+
+## Watch faces
+
+A watch face is a JSON file, previewed on the PC and picked in Settings → Watch face.
+[docs/making-a-face.md](docs/making-a-face.md) has the format; `faces/` has the built-in ones.
+
+![The built-in faces](docs/faces/overview.png)
+
+## License
+
+Copyright (C) 2026 Aaron Wiley (PlonkWorks).
+
+This program is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. It is distributed in the hope that it
+will be useful, but WITHOUT ANY WARRANTY. See [LICENSE](LICENSE).
+
+In short: use it, change it and sell watches running it, as long as whoever gets the firmware
+from you also gets its source under the same license, and can install their own build.
+
+It builds on other people's work, each under its own license:
+
+| What | License |
+|---|---|
+| The fonts in `assets/fonts/` (Jost, IBM Plex Mono) | SIL Open Font License 1.1 (`assets/fonts/README.md`) |
+| ESP-IDF | Apache-2.0 |
+| LVGL, cJSON | MIT |
+| Waveshare's board support package, which `components/board/patches/` modifies at build time | Apache-2.0 |
+
+Those components are downloaded when you build; only the fonts and the patches are in this repository.

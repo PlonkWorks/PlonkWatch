@@ -36,3 +36,10 @@ esp_err_t settings_set_tap_to_wake(bool enabled);
 // Raise to wake: does lifting your wrist to look turn the screen on? (Default on.)
 bool settings_raise_to_wake(void);
 esp_err_t settings_set_raise_to_wake(bool enabled);
+
+// Watch face: the id of the face to show ("workshop", "dial", ...; the list is
+// in apps/watchface/face_store.c). Empty until you pick one, which means "the
+// first face". An id that no longer exists is treated the same way.
+#define SETTINGS_WATCH_FACE_LENGTH 24   // including the terminating zero
+const char *settings_watch_face(void);
+esp_err_t settings_set_watch_face(const char *face_id);
