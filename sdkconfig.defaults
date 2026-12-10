@@ -124,3 +124,10 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 # (BSP patch bsp-panel-dma-buffer.patch). The BSP's 100 lines needed 82 KB, and
 # internal RAM's largest free block is ~62 KB: full-screen redraws failed.
 CONFIG_BSP_DISPLAY_LVGL_BUF_HEIGHT=24
+
+# The event-loop task (sys_evt) runs the screen's wake for a PWR press or a
+# wrist raise (screen.c), and the wake redraws the whole screen. On the default
+# 2304-byte stack that redraw overflowed: every button or raise wake crashed
+# and rebooted the watch, which looked like a white flash (the boot lighting
+# the panel), 2026-12-09. Tap wakes run in the LVGL task (7 KB) and were fine.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=8192
