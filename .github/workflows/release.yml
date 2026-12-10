@@ -1,0 +1,137 @@
+name: release
+
+# Release on merge to main. The house model: main is release-only, develop is the working
+# branch. To ship: bump ./version.txt on develop, then merge develop -> main.
+#
+#   build   NO secrets. Builds only if the version is NOT YET PUBLISHED on flash.plonklab.com
+#           (tools/release_gate.sh explains why). A published version is never rebuilt; an
+#           unpublished one is rebuilt by any push to main, so the newest main is what gets signed.
+#           Builds the firmware in Espressif's own ESP-IDF container and merges the factory image
+#           (tools/package_release.sh), then uploads the artifact "release":
+#           PlonkWatch-factory-x.y.z.bin, PlonkWatch-Launcher-x.y.z.bin, build-info.json.
+#           No cache: a release starts from nothing.
+#   remind  Opens a "🔏 Sign PlonkWatch x.y.z" issue for Aaron, with the exact command. An open
+#           issue for the same version from an earlier build is closed, pointing at the new one.
+#
+# This workflow never signs or publishes anything. PlonkFlash's sign.yml does, after it has
+# checked through GitHub's API that the artifact came from this workflow, on a push to main,
+# at the commit that is main right now, and after Aaron approves.
+#
+# Actions are pinned to full commit SHAs and the container to its digest. Treat this repo as
+# if it were public.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Every run: step uses bash WITH pipefail. GitHub's default for a step without a shell is
+# `bash -e` with no pipefail, so a failing command piped into another would pass.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # ESP-IDF v6.0.2, the version docs/hardware.md pins. The digest is the image index for
+    # the tag (skopeo inspect docker://espressif/idf:v6.0.2), so a moved tag can't change
+    # what builds a release.
+    container:
+      image: espressif/idf:v6.0.2@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fails the run (rather than guessing) if flash.plonklab.com can't say.
+      - name: Is this version already published?
+        id: gate
+        run: tools/release_gate.sh
+
+      # The two images are named <Name>-<type>-<version>.bin, so a downloaded file says what it
+      # is (PlonkFlash's docs/MANIFEST.md, "Image file names"; sign.yml refuses other names):
+      #   PlonkWatch-factory-0.2.1.bin    the complete install: bootloader + partitions + app, at 0x0
+      #   PlonkWatch-Launcher-0.2.1.bin   the app alone
+      - name: Build the firmware and the factory image
+        if: steps.gate.outputs.release == 'true'
+        run: |
+          # GitHub's container: skips the image's entrypoint, which is what loads ESP-IDF.
+          . "$IDF_PATH/export.sh"
+          # The checkout belongs to another user than the container's: git refuses it otherwise.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          idf.py set-target esp32s3
+          idf.py build
+          # Refuses an image that reports another version, or one that would reach the settings.
+          tools/package_release.sh build dist
+
+      - name: build-info.json (what sign.yml cross-checks against GitHub's own record)
+        if: steps.gate.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          notes = pathlib.Path("RELEASE_NOTES").read_text().strip()[:1000] if pathlib.Path("RELEASE_NOTES").exists() else ""
+          info = {"project": "plonkwatch", "version": os.environ["VERSION"], "commit": os.environ["GITHUB_SHA"],
+                  "run_id": int(os.environ["GITHUB_RUN_ID"]), "notes": notes}
+          pathlib.Path("dist/build-info.json").write_text(json.dumps(info, indent=2) + "\n")
+          print(json.dumps(info, indent=2))
+          PY
+          sha256sum dist/*.bin
+
+      - name: Upload the release artifact
+        if: steps.gate.outputs.release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          retention-days: 14       # signing must happen within two weeks, or re-run this
+          if-no-files-found: error
+
+  remind:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open the "Sign" issue for Aaron
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body=$(printf '%s\n' \
+            "PlonkWatch **$VERSION** is built ([run $GITHUB_RUN_ID]($run_url)). It ships once it's signed:" \
+            "" \
+            '```' \
+            "GH_TOKEN=\$(gh auth token -u plonklab) gh workflow run sign.yml -R PlonkWorks/PlonkFlash --ref main -f repo=PlonkWatch -f run_id=$GITHUB_RUN_ID" \
+            '```' \
+            "" \
+            "Run it as you (the GH_TOKEN part): on Odin, gh runs as kate-plonkbot by default, and the bot can't start workflows. Then approve the **sign** job in PlonkFlash's Actions tab. Its summary shows the version, commit and both sha256s before you approve." \
+            "" \
+            "The build artifact is kept for 14 days. This issue is closed once the release is live on flash.plonklab.com.")
+          title="🔏 Sign PlonkWatch $VERSION"
+          # A rebuild of an unpublished version makes the earlier build unsignable (PlonkFlash
+          # signs only the newest), so its issue's command would just be refused: close it.
+          gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+              -q '.[] | "\(.number)\t\(.title)"' |
+            while IFS=$'\t' read -r old old_title; do
+              [ "$old_title" = "$title" ] || continue
+              gh issue close "$old" -R "$GITHUB_REPOSITORY" \
+                  --comment "Replaced: $VERSION was built again ([run $GITHUB_RUN_ID]($run_url)), and only the newest build can be signed. Use the new issue's command."
+            done
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --assignee plonklab --body "$body"

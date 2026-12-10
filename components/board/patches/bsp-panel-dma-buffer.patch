@@ -1,0 +1,19 @@
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
+@@ -595,7 +595,15 @@
+         },
+         .flags = {
+             .sw_rotate = true,
+-            .buff_dma = false,
++            // PlonkWatch: a DMA-capable buffer in internal RAM (keep
++            // CONFIG_BSP_DISPLAY_LVGL_BUF_HEIGHT small). It was a non-DMA
++            // buffer, so it landed in PSRAM, and the SPI driver copied every
++            // chunk into a temporary internal buffer first. A full 100-line
++            // chunk needed 82 KB, more than the largest free block (62 KB), so
++            // full-screen redraws failed ("Failed to allocate priv TX buffer"):
++            // the green/white bars on wake, 2026-12-08. Letting the DMA read
++            // PSRAM directly (psram_dma_direct) underflowed the SPI and hung.
++            .buff_dma = true,
+ #if CONFIG_BSP_DISPLAY_LVGL_PSRAM
+             .buff_spiram = false,
+ #endif

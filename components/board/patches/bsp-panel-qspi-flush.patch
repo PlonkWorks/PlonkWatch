@@ -1,0 +1,41 @@
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
+@@ -616,25 +616,19 @@
+             .swap_bytes = true,
+ #endif
+         }};
+-    const lvgl_port_display_rgb_cfg_t rgb_cfg = {
+-        .flags = {
+-#if CONFIG_BSP_LCD_RGB_BOUNCE_BUFFER_MODE
+-            .bb_mode = 1,
+-#else
+-            .bb_mode = 0,
+-#endif
+-#if CONFIG_BSP_DISPLAY_LVGL_AVOID_TEAR
+-            .avoid_tearing = true,
+-#else
+-            .avoid_tearing = false,
+-#endif
+-        }};
+-
+-#if CONFIG_BSP_LCD_RGB_BOUNCE_BUFFER_MODE
+-    ESP_LOGW(TAG, "CONFIG_BSP_LCD_RGB_BOUNCE_BUFFER_MODE");
+-#endif
+-
+-    lv_display_t *disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);
++    // PlonkWatch: this is a QSPI panel (SH8601), not an RGB/parallel-RGB panel.
++    // lvgl_port_add_disp_rgb() registers the display as RGB-type, so the port's
++    // flush callback calls lv_disp_flush_ready() synchronously -- right for an
++    // RGB framebuffer, wrong for SPI, where esp_lcd_panel_draw_bitmap() only
++    // *queues* a DMA transfer. (It also registers RGB vsync callbacks that never
++    // fire on a SPI panel.) So LVGL was told its draw buffer was free before the
++    // SPI DMA had finished reading it. It stayed hidden while the buffer was
++    // non-DMA -- the SPI driver copied each chunk into a private TX buffer first
++    // -- but once the buffer became DMA-capable (bsp-panel-dma-buffer.patch,
++    // buff_dma=true) LVGL overwrote it mid-transfer: black horizontal bands,
++    // every frame, 2026-12-09. lvgl_port_add_disp() registers on_color_trans_done,
++    // so the buffer is reused only after that chunk's DMA actually completes.
++    lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
+     if (!disp)
+     {
+         return NULL;

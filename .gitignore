@@ -1,17 +1,22 @@
 # --- ESP-IDF build output ---
 build/
+# Release images from tools/package_release.sh
+dist/
 # Components the IDF Component Manager downloads; restored from dependencies.lock.
 # (Keep dependencies.lock committed: Waveshare's docs warn against deleting it.)
 managed_components/
 # sdkconfig is generated. Commit settings to sdkconfig.defaults instead.
 sdkconfig
 sdkconfig.old
+*.log
 
 # --- Editor / tooling ---
 .vscode/
 .cache/
 .clangd
 compile_commands.json
+# Python's compiled-bytecode cache (from running tools/*.py)
+__pycache__/
 
 # --- CAD backups (for the future enclosure) ---
 *.FCBak
@@ -20,3 +25,6 @@ compile_commands.json
 
 # --- OS junk ---
 .DS_Store
+
+# --- Flash backups (32 MB images: keep locally, never commit) ---
+backup/

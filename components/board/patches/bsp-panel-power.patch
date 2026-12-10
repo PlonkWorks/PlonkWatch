@@ -1,0 +1,71 @@
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/esp32_s3_touch_amoled_2_06.c
+@@ -467,6 +467,45 @@
+     return ret;
+ }
+ 
++// QSPI write-command encoding, same as bsp_display_brightness_set.
++// esp_lcd_panel_disp_on_off sends display on/off (0x29/0x28), which leaves
++// the panel's DC/DC running. Sleep-in is 0x10, sleep-out is 0x11.
++static esp_err_t panel_sleep_cmd(uint8_t cmd)
++{
++    uint32_t lcd_cmd = cmd;
++    lcd_cmd <<= 8;
++    lcd_cmd |= 0x02u << 24;
++    return esp_lcd_panel_io_tx_param(io_handle, lcd_cmd, NULL, 0);
++}
++
++esp_err_t bsp_display_panel_on(bool on)
++{
++    if (panel_handle == NULL || io_handle == NULL) {
++        return ESP_ERR_INVALID_STATE;
++    }
++    if (!on) {
++        return panel_sleep_cmd(0x10);   // panel sleep-in 0x10
++    }
++    esp_err_t err = panel_sleep_cmd(0x11);
++    if (err == ESP_OK) {
++        // The panel ignores commands for a while after sleep-out.
++        vTaskDelay(pdMS_TO_TICKS(120));
++        err = esp_lcd_panel_disp_on_off(panel_handle, true);
++    }
++    return err;
++}
++
++esp_err_t bsp_display_reinit_panel(void)
++{
++    if (panel_handle == NULL) {
++        return ESP_ERR_INVALID_STATE;
++    }
++    esp_lcd_panel_reset(panel_handle);
++    esp_lcd_panel_init(panel_handle);
++    esp_lcd_panel_set_gap(panel_handle, 0x16, 0);
++    return esp_lcd_panel_disp_on_off(panel_handle, true);
++}
++
+ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t *ret_touch)
+ {
+     /* Initilize I2C */
+--- a/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
++++ b/managed_components/waveshare__esp32_s3_touch_amoled_2_06/include/bsp/display.h
+@@ -105,7 +105,20 @@
+  *      - ESP_ERR_INVALID_ARG   Parameter error
+  */
+ esp_err_t bsp_display_backlight_off(void);
+ 
++/**
++ * Panel sleep-in 0x10 (false) or sleep-out 0x11 then display-on (true).
++ * The panel handle stays inside this component. This is the fallback if
++ * cutting ALDO2 kills the picture. Display-off 0x28 is not sleep-in.
++ */
++esp_err_t bsp_display_panel_on(bool on);
++
++/**
++ * Reset and re-run the panel init after ALDO2 has been off. The gap stays
++ * 22 columns, same as bsp_display_new().
++ */
++esp_err_t bsp_display_reinit_panel(void);
++
+ #ifdef __cplusplus
+ }
+ #endif

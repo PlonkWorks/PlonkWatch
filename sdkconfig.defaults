@@ -1,0 +1,133 @@
+# PlonkWatch build defaults.
+#
+# `sdkconfig` is generated from this file and is NOT committed. Put settings that
+# should stick here, with a comment saying why. Starting point: Waveshare's
+# 02_lvgl_demo_v9 example, corrected for this board (see notes).
+
+# --- Flash: 32 MB (esptool flash-id reported 32MB; Waveshare's example says 16MB) ---
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# --- PSRAM: 8 MB octal, embedded in the ESP32-S3R8 package ---
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=y
+
+# --- CPU / RTOS ---
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# --- Console: logs over the USB-C port (the S3's built-in USB Serial/JTAG) ---
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# While a PC is connected (it sends USB frames), stay out of light sleep so
+# logs, the dev console and flashing keep working. On battery, or on a wall
+# charger (no frames), the chip sleeps.
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+
+# --- Power management (epic #5): sleep whenever there's nothing to do ---
+# Automatic light sleep plus CPU speed scaling (40-240 MHz), set up by
+# components/power/light_sleep.c. screen.c keeps the chip awake (no light
+# sleep) while the screen is on, at full speed only while LVGL is drawing or
+# handling a touch, and at 40 MHz the rest of the time.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+# Record how long the chip spends in each power mode, for the `power` console
+# command (tools/power_report.py). Costs a little time on every power lock;
+# switch it off once the battery work is done.
+CONFIG_PM_PROFILING=y
+# Count how much CPU each task uses, for the same `power` report: it shows
+# WHICH task keeps a core busy (and the chip awake). 64-bit counters of the
+# 1 MHz esp_timer clock, so they can't wrap during a long test. Also
+# temporary: switch off together with PM_PROFILING.
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
+CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
+# Lets light_sleep.c count every wake-up by cause and sleep length, for the
+# same report. Also temporary.
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
+# Go to sleep sooner, and faster (battery work, 2026-12-07). By default the
+# chip only light-sleeps when it expects to stay idle for 8 ms or more, so
+# every shorter gap (e.g. between IMU reads) was spent awake at 40 MHz
+# (~15-20 mA) instead of asleep (~0.4 mA). Espressif's S3 recommendation is 3
+# ms; that needs the sleep code in IRAM (fast to start, no flash access).
+CONFIG_PM_SLP_IRAM_OPT=y
+CONFIG_PM_RTOS_IDLE_OPT=y
+CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
+# Power the Bluetooth/Wi-Fi MAC and baseband down in light sleep during a
+# phone session (recommended by ESP-IDF's BLE power-saving guide).
+CONFIG_ESP_PHY_MAC_BB_PD=y
+# Wake-pin interrupt handlers call gpio_intr_disable(), so it must live in
+# IRAM (components/power/include/light_sleep.h).
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+# Note: in light sleep ESP-IDF disconnects ("isolates") every pin except the
+# wake pins. That's forced on for the S3 (ESP_SLEEP_GPIO_RESET_WORKAROUND: a
+# static pulse on a floating input can reset the chip as it wakes). Outputs
+# that must keep driving during sleep are exempted in
+# components/power/light_sleep.c (the display's reset and chip-select pins).
+
+# --- LVGL 9 (from Waveshare's example) ---
+CONFIG_LV_OS_FREERTOS=y
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_DEF_REFR_PERIOD=15
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+# LVGL-in-IRAM stays OFF: with Bluetooth it breaks the link ("dangerous relocation").
+# See docs/hardware.md section 7.
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_24=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
+
+# --- Bluetooth LE for the phone link (components/phone_link) ---
+# NimBLE host (smaller than Bluedroid), peripheral role only: the watch is
+# connected TO by the phone; it never scans or connects out.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+# Remember bonded phones across reboots (stored in NVS).
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+# Put NimBLE's buffers in PSRAM to keep internal RAM free.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# Our receive path (line assembly + parsing + clock update) runs on the host
+# task; give it headroom over the 4096-byte default.
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
+# NimBLE logs a lot at INFO; our own ble_nus logs say what matters.
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+# Let Bluetooth sleep between connection events ("modem sleep"). The board has
+# no 32.768 kHz crystal for the ESP32, so Bluetooth keeps time during sleep on
+# the main 40 MHz crystal, which therefore stays powered in light sleep.
+# Without that last option Bluetooth quietly blocks light sleep altogether
+# (ESP-IDF bt.c: the "btLS" power lock). The other choice, the internal 136 kHz
+# RC oscillator, is too inaccurate to hold a BLE connection (ESP-IDF's own warning).
+CONFIG_BT_CTRL_MODEM_SLEEP=y
+CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
+CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
+CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+
+# Save a crash (panic) dump to the "coredump" partition (partitions.csv), so a
+# panic on battery leaves a backtrace: the `powerlog` command prints a summary,
+# `idf.py coredump-info` the whole thing. The watch panicked four times on
+# 2026-12-08 with nothing saved. Costs nothing until it crashes.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+
+# LVGL draw buffer: 24 lines (410 x 24 x 2 = ~20 KB), DMA-capable internal RAM
+# (BSP patch bsp-panel-dma-buffer.patch). The BSP's 100 lines needed 82 KB, and
+# internal RAM's largest free block is ~62 KB: full-screen redraws failed.
+CONFIG_BSP_DISPLAY_LVGL_BUF_HEIGHT=24
+
+# The event-loop task (sys_evt) runs the screen's wake for a PWR press or a
+# wrist raise (screen.c), and the wake redraws the whole screen. On the default
+# 2304-byte stack that redraw overflowed: every button or raise wake crashed
+# and rebooted the watch, which looked like a white flash (the boot lighting
+# the panel), 2026-12-09. Tap wakes run in the LVGL task (7 KB) and were fine.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=8192
