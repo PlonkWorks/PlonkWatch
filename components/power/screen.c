@@ -342,12 +342,15 @@ static void wake_with_pauses(wake_reason_t reason, uint32_t lab_pause_ms)
         // Draw one whole frame into the panel while its display is off, then
         // show it, so nothing half-drawn is ever on the glass. (The bars came
         // back on 2026-12-08 because this redraw FAILED: see the BSP's
-        // bsp-panel-psram-dma.patch. `wakelab` on the dev console shows each step.)
+        // bsp-panel-dma-buffer.patch. `wakelab` on the dev console shows each step.)
         lab_step(lab_pause_ms, 3, "draw the whole screen, display off");
         lv_obj_invalidate(lv_screen_active());
         lv_refr_now(NULL);
         lab_step(lab_pause_ms, 4, "display on, brightness 0");
-        bsp_display_show(true);   // waits for the frame's last pixels to reach the panel
+        // lv_refr_now() returns with the last chunk still queued. Display-on
+        // waits for it: the SPI panel driver finishes every queued pixel
+        // transfer before it sends a command (panel_io_spi_tx_param, IDF 6.0.2).
+        bsp_display_show(true);
         lab_step(lab_pause_ms, 5, "brightness up");
         bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
         if (lab_pause_ms != 0) {
