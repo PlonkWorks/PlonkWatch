@@ -1,5 +1,7 @@
 # --- ESP-IDF build output ---
 build/
+# Release images from tools/package_release.sh
+dist/
 # Components the IDF Component Manager downloads; restored from dependencies.lock.
 # (Keep dependencies.lock committed: Waveshare's docs warn against deleting it.)
 managed_components/

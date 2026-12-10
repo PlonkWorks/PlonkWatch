@@ -5,7 +5,23 @@ hardware itself (pins, chips, sleep/wake limits), see [hardware.md](hardware.md)
 
 - **Status:** agreed design (2026-11-13). Phase 1 is in progress, so most of the layout below
   doesn't exist in code yet. Today the repo holds only the bring-up firmware in `main/`.
-- **Tracking:** Forgejo `PlonkWorks/PlonkWatch`. Project Index #1, epics #3–#10.
+- **Tracking:** GitHub `PlonkWorks/PlonkWatch`. Project Index #1, epics #2–#9.
+  The project moved from Forgejo on 2026-12-09 and only the open issues came along,
+  under new numbers. **An issue or PR number in code and docs written before that
+  day is a Forgejo number:**
+
+  | Forgejo | GitHub | What |
+  |---|---|---|
+  | #1 | #1 | Project Index |
+  | #3 … #10 | #2 … #9 | The epics, in the same order (power epic #5 is now #4, phone link #7 is #6, notifications #8 is #7) |
+  | #16 | #10 | Vibration motor driver |
+  | #24 | #11 | Sub-second accurate RTC set |
+  | #36 | #12 | Raise right after a notification buzz |
+  | #43 | #13 | Battery life: where the 55 mA goes |
+  | anything else | (not moved) | Closed work: its history stays on Forgejo |
+- **Releases:** signed and published by PlonkFlash at <https://flash.plonklab.com/p/plonkwatch>
+  (README, "Releasing"). `partitions.csv` keeps everything the watch saves behind the app,
+  because a flash from the site overwrites everything from 0x0 to the end of the app.
 
 ---
 

@@ -4,8 +4,13 @@
 # deliberately left unallocated, so OTA app slots can be added later (Phase 5)
 # without moving the storage partition.
 #
+# Flashing from flash.plonklab.com writes ONE image from 0x0 to the end of the app,
+# and everything inside that span is overwritten. So nothing the watch saves may
+# sit in front of the app: nvs used to be at 0x9000 and would have been wiped by
+# every web flash. It now lives after powerlog (see the end of this file).
+# tools/package_release.sh refuses a factory image that reaches past the app slot.
+#
 # Name,   Type, SubType,  Offset,   Size
-nvs,      data, nvs,      0x9000,   0x6000
 phy_init, data, phy,      0xf000,   0x1000
 # The app slot gave its last 256K to the crash dump (the app is ~1.1 MB).
 factory,  app,  factory,  0x10000,  0x7C0000
@@ -17,3 +22,6 @@ storage,  data, littlefs, 0x810000, 8M
 # Battery diary (components/power/power_log.c): 256 records of 512 bytes.
 # Above 16 MB is fine here: it's read with esp_partition_read, not mapped.
 powerlog, data, 0x40,     0x1010000, 128K
+# Saved settings, the timezone and the phone pairing. Out of a web flash's reach.
+# Above 16 MB is fine: NVS reads with esp_partition_read too, it is never mapped.
+nvs,      data, nvs,      0x1030000, 0x6000
