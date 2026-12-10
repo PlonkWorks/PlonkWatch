@@ -211,9 +211,20 @@ with color values in it.
     redraws what changed: without the full redraw, green bars stayed wherever nothing updated
     (2026-12-07). The bars kept coming back because the full redraw itself FAILED: the draw
     buffer was in PSRAM and the SPI driver couldn't get an 82 KB internal bounce buffer
-    (hardware.md, "Draw buffer"); fixed 2026-12-08 with a 24-line DMA buffer. BSP patch
-    `bsp-panel-dark-wake.patch` takes display-on and full brightness out of the init table,
-    which lit the garbage at full brightness before anything was drawn. The dev console's
+    (hardware.md, "Draw buffer"); fixed 2026-12-08 with a 24-line DMA buffer. That DMA buffer
+    then exposed a second bug: the BSP registered the display as an RGB panel, whose flush path
+    frees the draw buffer before the QSPI DMA has sent it, so LVGL overwrote it mid-transfer and
+    every frame grew black horizontal bands (2026-12-09). Fixed by registering it as a SPI panel
+    (`lvgl_port_add_disp`), which frees the buffer on `on_color_trans_done`; BSP patch
+    `bsp-panel-qspi-flush.patch` (hardware.md, "Register the display as a SPI panel").
+    BSP patch `bsp-panel-dark-wake.patch` takes display-on and full brightness out of the init
+    table, which lit the garbage at full brightness before anything was drawn.
+    A PWR press or wrist raise runs this wake in the event-loop task (`sys_evt`), and the
+    whole-screen redraw needs about 3.6 KB of stack: on the default 2304 bytes it overflowed, so
+    every button or raise wake crashed and rebooted, which looked like a white flash on wake
+    (2026-12-09). Tap wakes run in the LVGL task and were fine. Fixed with
+    `CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=8192` (sdkconfig.defaults). Any event handler that
+    draws under the display lock runs on that stack. The dev console's
     `wakelab` runs the wake step by step, buzzing each step's number, to see which step shows what.
     **Boot** also turns ALDO2 on, before the display starts: an ESP32 reset (crash, watchdog,
     reflash) does not reset the AXP2101, so a reset while the screen was off would otherwise

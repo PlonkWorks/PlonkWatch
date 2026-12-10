@@ -61,3 +61,19 @@ else
   patch --forward --batch --directory "$root" -p1 < "$dma_patch"
   echo "BSP DMA-buffer patch: applied"
 fi
+
+# Patch 5: register the display as a SPI panel, not an RGB one. It is a QSPI
+# (SH8601) panel, but the BSP used lvgl_port_add_disp_rgb(), whose RGB-type
+# flush path signals the draw buffer free synchronously -- before the SPI DMA
+# has finished reading it. Harmless while the buffer was non-DMA (the SPI driver
+# copied each chunk first), but once patch 4 made it DMA-capable, LVGL overwrote
+# the buffer mid-transfer: black horizontal bands every frame (2026-12-09).
+# lvgl_port_add_disp() registers on_color_trans_done, so the buffer is reused
+# only after each chunk's DMA completes.
+qspi_patch="$root/components/board/patches/bsp-panel-qspi-flush.patch"
+if grep -q 'this is a QSPI panel (SH8601)' "$cfile"; then
+  echo "BSP QSPI-flush patch: already applied"
+else
+  patch --forward --batch --directory "$root" -p1 < "$qspi_patch"
+  echo "BSP QSPI-flush patch: applied"
+fi

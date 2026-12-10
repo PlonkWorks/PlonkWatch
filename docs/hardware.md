@@ -143,6 +143,14 @@ Notes:
   (`Failed to allocate priv TX buffer`), leaving green/white bars (2026-12-08). Letting DMA
   read PSRAM directly (`psram_dma_direct`) underflowed the 40 MHz QSPI and hung the display.
   Now: 24 lines (~20 KB), `buff_dma` (BSP patch `bsp-panel-dma-buffer.patch`).
+- **⚠ Register the display as a SPI panel, not RGB.** The BSP called
+  `lvgl_port_add_disp_rgb()`, which marks the display RGB-type and makes the flush callback
+  signal the draw buffer free *synchronously* — right for an RGB framebuffer, wrong for QSPI,
+  where `esp_lcd_panel_draw_bitmap()` only queues a DMA transfer. With the old PSRAM buffer the
+  SPI driver copied each chunk first, so it didn't matter; the moment the buffer became
+  DMA-capable (above), LVGL overwrote it mid-transfer and the screen filled with black
+  horizontal bands (2026-12-09). Fix: `lvgl_port_add_disp()` (SPI path), which reuses the buffer
+  only on `on_color_trans_done`. BSP patch `bsp-panel-qspi-flush.patch`.
 - **⚠ 22-pixel column offset:** the panel's visible area starts 22 columns in. Forget it and
   everything draws shifted. **The IDF BSP already handles this** *(verified in the BSP source:
   `esp_lcd_panel_set_gap(panel_handle, 0x16, 0)`; 0x16 = 22)*, so only code that bypasses the
