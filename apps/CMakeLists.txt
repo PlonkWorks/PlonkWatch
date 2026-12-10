@@ -5,12 +5,14 @@ idf_component_register(
     SRCS
         "app_list.c"
         "watchface/watchface_app.c"
+        "watchface/face_store.c"
         "notifications/notifications_app.c"
         "settings/settings_app.c"
         "system_info/system_info_app.c"
     INCLUDE_DIRS "include"
     REQUIRES
         watch_core
+        face_engine
         timekeeping
         phone_link
         notifications
@@ -18,4 +20,11 @@ idf_component_register(
         esp_app_format
         esp_timer
         heap
+    # The built-in watch faces (docs/making-a-face.md), stored in the firmware
+    # itself: a flash from flash.plonklab.com writes only the app. (The fonts
+    # they draw with are embedded by watch_core, for the whole UI.)
+    EMBED_TXTFILES
+        "../faces/workshop.json"
+        "../faces/dial.json"
+        "../faces/neon.json"
 )

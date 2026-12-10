@@ -1,0 +1,5 @@
+## The face engine reads face files (JSON). cJSON left ESP-IDF itself in v6
+## and now comes from Espressif's component registry.
+dependencies:
+  espressif/cjson:
+    version: "1.7.19~2"

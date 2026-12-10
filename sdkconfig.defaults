@@ -85,6 +85,9 @@ CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_24=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
+# Watch faces draw their text from TrueType files at any size
+# (components/face_engine/face_fonts.c). Glyphs are rendered when first shown.
+CONFIG_LV_USE_TINY_TTF=y
 
 # --- Bluetooth LE for the phone link (components/phone_link) ---
 # NimBLE host (smaller than Bluedroid), peripheral role only: the watch is

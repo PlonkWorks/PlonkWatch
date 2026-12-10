@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "name": "Workshop",
+  "author": "PlonkWorks",
+  "colors": {
+    "ink": "#f3e9d2",
+    "muted": "#b2a690",
+    "copper": "#ff8a4b",
+    "trace": "#4fd3c8",
+    "mustard": "#f2b43a",
+    "on_mustard": "#221d17",
+    "rule": "#7b715f",
+    "danger": "#ff8b7e"
+  },
+  "elements": [
+    {"type": "text", "text": "plonk", "font": "label", "size": 26, "color": "ink", "x": 46, "y": 56, "anchor": "left"},
+    {"type": "text", "text": "watch", "font": "label", "size": 26, "color": "copper", "x": 113, "y": 56, "anchor": "left"},
+    {"type": "stripes", "x": 276, "y": 232, "width": 110, "height": 194, "pitch": 10, "thickness": 4, "color": "ink"},
+    {"type": "group", "x": 276, "y": 306, "width": 110, "height": 110, "elements": [{"type": "circle", "x": 110, "y": 110, "diameter": 220, "color": "trace"}]},
+    {"type": "circle", "x": 322, "y": 106, "diameter": 152, "color": "mustard"},
+    {"type": "text", "text": "{weekday}", "font": "label", "size": 22, "uppercase": true, "letter_spacing": 2, "color": "on_mustard", "x": 322, "y": 68, "anchor": "center"},
+    {"type": "text", "text": "{day}", "font": "display", "size": 72, "color": "on_mustard", "x": 322, "y": 112, "anchor": "center"},
+    {"type": "text", "text": "{month}", "font": "label", "size": 20, "uppercase": true, "letter_spacing": 2, "color": "on_mustard", "x": 322, "y": 154, "anchor": "center"},
+    {"type": "text", "text": "{hour}", "font": "display", "size": 180, "letter_spacing": -6, "color": "ink", "x": 252, "y": 206, "anchor": "right"},
+    {"type": "text", "text": "{minute}", "font": "display", "size": 180, "letter_spacing": -6, "color": "copper", "x": 252, "y": 352, "anchor": "right"},
+    {"type": "rect", "x": 40, "y": 438, "width": 330, "height": 2, "color": "rule"},
+    {"type": "text", "text": "{battery}%", "font": "mono", "size": 26, "color": "ink", "x": 70, "y": 464, "anchor": "left", "states": [{"when": "charging", "color": "trace"}, {"when": "battery_low", "color": "danger"}]},
+    {"type": "text", "text": "{ampm}", "font": "label", "size": 26, "color": "muted", "x": 205, "y": 464, "anchor": "center"},
+    {"type": "text", "text": "{icon_bell} {unread}", "font": "symbols", "size": 24, "color": "copper", "x": 340, "y": 464, "anchor": "right", "show_when": "unread"},
+    {"type": "text", "text": "{icon_phone}", "font": "symbols", "size": 24, "color": "muted", "x": 340, "y": 464, "anchor": "right", "show_when": "phone_connected", "states": [{"when": "unread", "hidden": true}]}
+  ]
+}
