@@ -10,13 +10,15 @@
 //      link (Gadgetbridge over Bluetooth LE)
 //      and small services that POST events: the battery poll (here) and the
 //      PWR button (components/power)
-//   5. the developer console (set time/timezone, battery, clock-drift and
-//      power-chip reports, from the PC)
-//   6. the app manager, which shows the watch face
-//   7. screen sleep (components/power): timeout, PWR button, raise and tap to wake,
+//   5. the app manager, which shows the watch face
+//   6. screen sleep (components/power): timeout, PWR button, raise and tap to wake,
 //      and rest detection (still for 30 min: check in with the phone less often)
-//   8. automatic light sleep (components/power): the chip sleeps whenever
+//   7. automatic light sleep (components/power): the chip sleeps whenever
 //      the screen is off and nothing needs it
+//   8. the battery diary in flash
+//   9. the developer console (set time/timezone, battery, clock-drift and
+//      power-chip reports, from the PC), last: its commands call into
+//      everything above
 //
 // The battery service in this file is a temporary home: it moves into
 // components/power with the power epic (#5). See docs/architecture.md.
@@ -375,13 +377,10 @@ void app_main(void)
         ESP_LOGE(TAG, "Phone link failed to start");
     }
 
-    // 5. Developer console.
-    dev_console_start(&CONSOLE_CALLBACKS);
-
-    // 6. The app manager takes over the screen.
+    // 5. The app manager takes over the screen.
     app_manager_start(&WATCH_APP_CONFIG);
 
-    // 7. Screen sleep: off after the timeout, PWR (or a tap) wakes it. Also
+    // 6. Screen sleep: off after the timeout, PWR (or a tap) wakes it. Also
     //    sets the screen's brightness, and owns the PWR button from here on.
     if (screen_start() != ESP_OK) {
         ESP_LOGE(TAG, "Screen sleep failed to start: the screen will stay on");
@@ -391,13 +390,19 @@ void app_main(void)
         ESP_LOGE(TAG, "Rest detection failed to start");
     }
 
-    // 8. Light sleep, last: everything that keeps the chip awake when it must
+    // 7. Light sleep: everything that keeps the chip awake when it must
     //    (the screen's power locks, the wake pins) is in place now.
     if (light_sleep_start() != ESP_OK) {
         ESP_LOGE(TAG, "Light sleep failed to start: the battery will drain fast");
     }
-    // 9. The battery diary in flash (power_log.h): survives a flat battery.
+    // 8. The battery diary in flash (power_log.h): survives a flat battery.
     if (power_log_start() != ESP_OK) {
         ESP_LOGE(TAG, "Power log failed to start: `powerlog` will be empty");
     }
+
+    // 9. Developer console, last: its commands call into everything above.
+    //    It used to start before the app manager, so a `wakelab` that arrived
+    //    during boot (a PC script opening the port resets the chip, then sends
+    //    at once) crashed in app_manager_go_home() on a NULL config, 2026-12-09.
+    dev_console_start(&CONSOLE_CALLBACKS);
 }
