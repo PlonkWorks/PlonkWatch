@@ -580,7 +580,8 @@ coyopedal, cspeer1978 waveshare-watch-rs.
       anything that disagrees with V1.0.)
 - [x] Does the panel come back cleanly after ALDO2 off? → **yes** (Aaron, 2026-12-06,
       firmware `3448991`: face bright, right way up, raise still wakes). Section 4.
-- [ ] Does switching ALDO2 off save real power? Not measured. The wear %/hour is still open.
+- [ ] Does switching ALDO2 off save real power? Not measured separately: it went in with the
+      rest of the battery work, which together reached 3.8 %/hour (architecture.md section 6).
 - [ ] How fast does the RTC drift (crystal over-loaded by C22/C23, section 5)? Wear a day with
       the phone, then `python tools/diag_report.py`.
 - [ ] How fast does the ESP32 system clock drift in light sleep (internal RC oscillator, no
