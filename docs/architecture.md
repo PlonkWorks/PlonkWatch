@@ -389,9 +389,25 @@ shadows or glows, in the system's dark "Shop" theme. It is implemented in
       NimBLE's function table (`npl_funcs`, re-made at every `nimble_port_init()`); NimBLE's own
       stop and deinit already cope with a deleted timer.
 
-    The profiling, run-time stats and sleep callbacks cost a little themselves. They're
-    **temporary**, for the battery work in epic #5: switch them off in `sdkconfig.defaults`
-    when it's done.
+    **The measuring switches stay on** (Aaron, 2026-12-11). They were added as temporary, for
+    the battery work, but the battery diary and `power_report.py` are how a drain or a crash
+    on the wrist gets explained, so they stay in every build, releases included. All are in
+    `sdkconfig.defaults`:
+
+    | Switch | What it records | Who reads it |
+    |---|---|---|
+    | `CONFIG_PM_PROFILING` | Time per power mode and per power lock | `power`, the diary |
+    | `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS` (with `RUN_TIME_COUNTER_TYPE_U64`, `RUN_TIME_STATS_USING_ESP_TIMER`, `VTASKLIST_INCLUDE_COREID`) | CPU time per task, and which core it runs on | `power`, the diary's "busiest tasks" |
+    | `CONFIG_PM_LIGHT_SLEEP_CALLBACKS` | Every light-sleep wake-up, by cause and by how long the chip had slept | `power`, the diary's wake-ups |
+    | `CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH` | The last crash, in the `coredump` partition | `powerlog`, `idf.py coredump-info` |
+
+    What they cost: a little work on every power-lock change, every task switch and every
+    wake-up, and nothing for the crash dump until a crash. **That cost has not been measured.**
+    The 3.8 %/h result below was measured with all of them on, so it includes it. Switching
+    one off is not just a config change: only the crash dump's readers are guarded with
+    `#if`. The `power` command (`main/main.c`), the diary (`power_log.c`) and the wake-up
+    counter (`light_sleep.c`) call the first three's functions directly, so expect the build
+    to fail until those calls are guarded too. Not tried.
   - **Bluetooth connection timing.** The radio wakes the chip for every connection event it
     doesn't skip. The phone decides the timing: the watch never asks. Gadgetbridge requests
     Android's "balanced" priority after every connect, or "low power" if the watch's **"Request
@@ -408,8 +424,13 @@ shadows or glows, in the system's dark "Shop" theme. It is implemented in
     it's a setup step in the README. With it on, Gadgetbridge also waits 45 s instead of 5 s
     before giving up on a connect attempt (`BtLEQueue.java`, `connectImp`). We chose not to have the watch ask for its own
     timing: Gadgetbridge asks again on every connect and would undo it.
-  - **Results** (worn on battery, 2026-11-14; % from the fuel gauge, which reads a little high
-    right after charging):
+  - **Results** (worn on battery; % from the fuel gauge, which reads a little high right after
+    charging; nothing here is from a current meter). **Where it stands (2026-12-09): 3.8 %/hour,
+    about 15 mA, about 26 h from full to empty**, which meets the target of one charge a day
+    (≤ ~16 mA). The story in order: light sleep (2026-11-14, first table), the battery work
+    (2026-12-07), and the three bugs that hid it (2026-12-08, second table).
+
+    First table, 2026-11-13 and 2026-11-14:
 
     | Build | Worn for | % per hour | Full to empty | Time in light sleep |
     |---|---|---|---|---|
@@ -436,10 +457,27 @@ shadows or glows, in the system's dark "Shop" theme. It is implemented in
     behind it (other watches, this board's current budget) is summarised in hardware.md
     section 5. **First wear (2026-12-07): worse, not better**: 100 % at 11:45 to 6 % at 14:56,
     about 30 %/h (~120 mA on the 400 mAh cell), then flat. The RAM-only `power` numbers died
-    with the battery, so the cause is unknown; the battery diary (power_log.h) was added to
-    find it. Target: one charge a day, ≤ ~16 mA average.
+    with the battery, so the battery diary (power_log.h) was added to find the cause, and it
+    did: the three findings above, the dev console's spinning core first. Target: one charge a
+    day, ≤ ~16 mA average.
 
-    **Radio quiet (2026-12-06, not worn yet).** Between check-ins the NimBLE controller is
+    Second table, with the diary (2026-12-07 to 2026-12-09):
+
+    | Wear | % per hour | Average | Full to empty | Time in light sleep |
+    |---|---|---|---|---|
+    | 2026-12-07, battery work, first wear | ≈ 30 | ≈ 120 mA | ≈ 3 h, ran flat | not recorded |
+    | 2026-12-08, same build, diary on | 35–44 | 140–180 mA | | 0 % (console spin) |
+    | 2026-12-08/09, console fixed | ≈ 4 | ≈ 16 mA | ≈ 25 h | 95 %, but 13 reboots |
+    | **2026-12-09, crashes fixed: 6.8 h, 100 % → 74 %, no reboot** | **3.8** | **≈ 15 mA** | **≈ 26 h** | **96 %** |
+
+    In that last wear the screen was on 5.2 min over 57 wakes, the chip was at 240 MHz 3 % of
+    the time, and it woke 12.2 times a second; `raise` was still the busiest task (118 CPU
+    seconds of the 6.8 h). **It has no Bluetooth in it:** the diary shows 0 phone sessions
+    for the whole stretch, and why is not known yet (issue #13). So the phone link's cost on
+    top of the 15 mA is still unmeasured. Also unmeasured: how the saving splits between the
+    changes of 2026-12-07, which went in together.
+
+    **Radio quiet (2026-12-06).** Between check-ins the NimBLE controller is
     stopped, so the watch is not connectable and the 40 MHz crystal can drop. A check-in
     starts 5 s after boot, then every 5 minutes after the previous session ended, and also
     when a notification is dismissed on the watch. A session advertises for up to 30 s, takes
@@ -447,8 +485,8 @@ shadows or glows, in the system's dark "Shop" theme. It is implemented in
     PWR, and tap do not start one. While USB serial/JTAG is attached to a PC the controller
     stays up, so logs and flashing stay live. A dumb charger does not. The phone icon shows
     disconnected while the controller is stopped. One buzz per session, and only for a
-    notification id that was not already stored. The wear's %/hour is not in yet. The row to
-    beat is still **13.8 %/hour**.
+    notification id that was not already stored. Not measured yet: the only good wear so far
+    (2026-12-09, above) recorded no phone session at all.
 - **Rest** (`components/power/rest.c`, 2026-12-07): no movement for **30 min** (off the wrist,
   or asleep) posts `WATCH_EVENT_REST_CHANGED`, and phone check-ins go from every 5 to every
   **30 minutes**. The first movement or screen-on ends it, and a check-in that is overdue by

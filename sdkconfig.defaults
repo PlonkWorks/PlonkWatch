@@ -37,20 +37,24 @@ CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 # handling a touch, and at 40 MHz the rest of the time.
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+# The measuring switches: this one, the run-time stats and the sleep callbacks
+# below, and the crash dump further down. They stay ON in every build (Aaron,
+# 2026-12-11): the battery diary and tools/power_report.py are how a drain or a
+# crash on the wrist gets explained. Their cost is not measured; the 3.8 %/h
+# result includes it. docs/architecture.md section 6 has the table.
+#
 # Record how long the chip spends in each power mode, for the `power` console
-# command (tools/power_report.py). Costs a little time on every power lock;
-# switch it off once the battery work is done.
+# command (tools/power_report.py). Costs a little time on every power lock.
 CONFIG_PM_PROFILING=y
 # Count how much CPU each task uses, for the same `power` report: it shows
 # WHICH task keeps a core busy (and the chip awake). 64-bit counters of the
-# 1 MHz esp_timer clock, so they can't wrap during a long test. Also
-# temporary: switch off together with PM_PROFILING.
+# 1 MHz esp_timer clock, so they can't wrap during a long test.
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
 CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
 # Lets light_sleep.c count every wake-up by cause and sleep length, for the
-# same report. Also temporary.
+# same report.
 CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 # Go to sleep sooner, and faster (battery work, 2026-12-07). By default the
 # chip only light-sleeps when it expects to stay idle for 8 ms or more, so

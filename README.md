@@ -42,7 +42,7 @@ face first. Notifications buzz but leave it dark.
 | Raise to wake (tuned for the left wrist) | on |
 | Tap to wake | on |
 
-The look is the PlonkLab neon theme, on true black (see `docs/architecture.md`, rule 7).
+The look is the PlonkWorks design system, on true black (see `docs/architecture.md`, rule 7).
 
 ## Measuring the battery
 
@@ -67,9 +67,13 @@ time at full speed, screen-on time, Bluetooth time, wake-ups) and a total for ea
 battery. Letting the battery run flat is fine. `--csv FILE` saves the raw records. If the
 watch crashed, each boot that followed a crash shows where it died, as function names.
 
-Latest result (2026-11-14, 3.5 h out and about, with Gadgetbridge's "Request low power" on):
-**about 14% per hour, roughly 7 hours from full to empty**, up from about 2 hours before light
-sleep.
+Latest result (2026-12-09, 6.8 h on the wrist, 100% to 74%): **about 3.8% per hour, roughly
+26 hours from full to empty**, so one charge a day. It was about 2 hours before light sleep and
+about 7 hours on 2026-11-14. No phone session ran during that wear, so the phone link's cost is
+not in the number yet (issue #13).
+
+The measuring that feeds this report (time per power mode, CPU per task, wake-ups, crash dumps)
+is built into every build on purpose; `docs/architecture.md` section 6 lists the switches.
 
 **Clock drift and power-chip registers.** Every phone check-in measures how far the watch's
 clocks have drifted. After a day of wear (don't reboot it; the log lives in RAM):
