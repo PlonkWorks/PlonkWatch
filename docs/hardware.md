@@ -454,8 +454,8 @@ D0 = MISO (GPIO3), with 10 kΩ pull-ups.
 
 | Item | Version / name |
 |---|---|
-| ESP-IDF | **v5.5.5** or **v6.0.2** supported (v6.0.2 is installed at `~/esp/esp-idf-v6.0.2`; load it with `. ~/esp/esp-idf-v6.0.2/export.sh`) |
-| Target | `idf.py set-target esp32s3` |
+| ESP-IDF | **v5.5.5** or **v6.0.2** supported (v6.0.2 is installed at `~/.espressif/v6.0.2/esp-idf`; load it with `. ~/.espressif/v6.0.2/esp-idf/export.sh`) |
+| Target | `esp32s3`, set by `CONFIG_IDF_TARGET` in `sdkconfig.defaults`, so a fresh clone needs no `idf.py set-target` |
 | Board support package | `waveshare/esp32_s3_touch_amoled_2_06` (ESP Component Registry) |
 | LVGL | **v9** (IDF examples list `lvgl/lvgl` 9.5.0). **Never mix LVGL v8 and v9.** |
 | Other components | `espressif/esp_codec_dev ~1.5`, `espressif/usb ^1.4.1`, `waveshare/qmi8658`, `espressif/esp-dsp`, `espressif/avi_player`, `espressif/esp_new_jpeg` |
