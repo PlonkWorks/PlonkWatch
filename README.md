@@ -10,10 +10,12 @@ Hardware reference: [docs/hardware.md](docs/hardware.md)
 Needs ESP-IDF **v6.0.2**. Plug the watch in over USB-C; it appears as `/dev/ttyACM0`.
 
 ```bash
-. ~/esp/esp-idf-v6.0.2/export.sh                   # load ESP-IDF into this shell
-idf.py set-target esp32s3                          # first time only
+. ~/.espressif/v6.0.2/esp-idf/export.sh            # load ESP-IDF into this shell
 idf.py -p /dev/ttyACM0 build flash monitor         # Ctrl+] quits the monitor
 ```
+
+There is no `set-target` step: `sdkconfig.defaults` names the chip (`esp32s3`), and ESP-IDF
+reads it from there on a fresh clone.
 
 The first build downloads the Waveshare BSP and LVGL from the ESP Component Registry, so it
 needs network access. Before reflashing someone else's watch, see "Factory firmware backup &

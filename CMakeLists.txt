@@ -1,5 +1,6 @@
 # PlonkWatch: top-level ESP-IDF project file.
-# Build with ESP-IDF v6.0.2:  idf.py set-target esp32s3 && idf.py build
+# Build with ESP-IDF v6.0.2:  idf.py build
+# (The target chip, esp32s3, comes from CONFIG_IDF_TARGET in sdkconfig.defaults.)
 cmake_minimum_required(VERSION 3.16)
 
 # apps/ holds every built-in app as one component (see docs/adding-an-app.md).

@@ -4,6 +4,13 @@
 # should stick here, with a comment saying why. Starting point: Waveshare's
 # 02_lvgl_demo_v9 example, corrected for this board (see notes).
 
+# --- Target chip: ESP32-S3 ---
+# Without this line a fresh clone (no sdkconfig yet) builds for plain "esp32",
+# and the component manager then fails with "no versions of
+# waveshare/esp32_s3_touch_amoled_2_06 match", because the BSP is S3-only.
+# ESP-IDF reads the target from here, so `idf.py build` works straight away.
+CONFIG_IDF_TARGET="esp32s3"
+
 # --- Flash: 32 MB (esptool flash-id reported 32MB; Waveshare's example says 16MB) ---
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
