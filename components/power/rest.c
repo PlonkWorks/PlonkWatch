@@ -41,7 +41,12 @@ void rest_note_activity(void)
     if (s_still_timer == NULL) {
         return;   // not started
     }
-    esp_timer_restart(s_still_timer, REST_AFTER_STILL_MS * 1000ULL);
+    // Stop, then start. esp_timer_restart() looks like the obvious call, but it
+    // refuses a timer that has already fired, which is exactly the state after
+    // a rest: the countdown never started again, so the watch rested only once
+    // per boot (#26).
+    esp_timer_stop(s_still_timer);   // fails harmlessly if it already fired
+    esp_timer_start_once(s_still_timer, REST_AFTER_STILL_MS * 1000ULL);
     if (s_resting) {
         post_change(false);
     }
