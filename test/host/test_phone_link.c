@@ -160,6 +160,49 @@ static void test_garbage(void)
 }
 
 // ---------------------------------------------------------------------------
+// Write a notification whose "extra" field (one we skip) nests `levels` deep:
+// [{"a":[{"a": ... 1 ... }]}], arrays and objects in turn.
+static void write_nested_line(char *line, int levels)
+{
+    char *p = line;
+    p += sprintf(p, "GB({\"t\":\"notify\",\"extra\":");
+    for (int level = 0; level < levels; level++) {
+        p += sprintf(p, "%s", level % 2 == 0 ? "[" : "{\"a\":");
+    }
+    *p++ = '1';
+    for (int level = levels - 1; level >= 0; level--) {
+        *p++ = level % 2 == 0 ? ']' : '}';
+    }
+    sprintf(p, ",\"title\":\"After the nest\"})");
+}
+
+static void test_nesting_limit(void)
+{
+    printf("nesting limit\n");
+    static char line[LINE_ASSEMBLER_MAX_LINE + 1];
+
+    // Up to the limit: skipped, and the fields after it are still read.
+    write_nested_line(line, GB_MAX_NESTING);
+    CHECK(gb_parse_line(line, &s_message) == GB_MSG_NOTIFY);
+    CHECK_STR(s_message.title, "After the nest");
+
+    // One deeper: refused.
+    write_nested_line(line, GB_MAX_NESTING + 1);
+    CHECK(gb_parse_line(line, &s_message) == GB_MSG_NONE);
+
+    // As deep as the longest line the watch accepts: refused, not followed.
+    memset(line, '[', sizeof(line) - 1);
+    memcpy(line, "GB({\"a\":", strlen("GB({\"a\":"));
+    line[sizeof(line) - 1] = '\0';
+    CHECK(gb_parse_line(line, &s_message) == GB_MSG_NONE);
+
+    // The next message is read as usual.
+    CHECK(gb_parse_line("GB({\"t\":\"notify\",\"id\":8,\"title\":\"Next\"})", &s_message) == GB_MSG_NOTIFY);
+    CHECK(s_message.id == 8);
+    CHECK_STR(s_message.title, "Next");
+}
+
+// ---------------------------------------------------------------------------
 // Line assembler
 
 static char s_lines[8][128];
@@ -230,6 +273,7 @@ int main(void)
     test_string_encodings();
     test_truncation();
     test_garbage();
+    test_nesting_limit();
     test_line_assembler();
 
     printf("\n%d checks, %d failed\n", s_checks, s_failures);
