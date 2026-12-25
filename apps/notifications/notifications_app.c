@@ -41,8 +41,6 @@ static lv_obj_t *s_screen;
 static lv_obj_t *s_list;       // the list view; NULL once the app is closed
 static lv_obj_t *s_detail;     // the detail view; NULL unless it's showing
 static int32_t s_detail_id;    // which notification the detail view shows
-static esp_event_handler_instance_t s_added_subscription;
-static esp_event_handler_instance_t s_removed_subscription;
 
 // Scratch space. Only touched with the display lock held, so one user at a time.
 static notification_t s_notification;
@@ -310,6 +308,14 @@ static void on_notifications_changed(void *arg, esp_event_base_t base, int32_t i
 // App lifecycle
 // ---------------------------------------------------------------------------
 
+// Once, at boot, and for good (watch_app.h says why). The handler does nothing
+// while s_list is NULL, that is, while the app is closed.
+static void notifications_boot(void)
+{
+    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_ADDED, on_notifications_changed, NULL, NULL);
+    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_notifications_changed, NULL, NULL);
+}
+
 static void notifications_open(lv_obj_t *screen)
 {
     s_screen = screen;
@@ -334,15 +340,10 @@ static void notifications_open(lv_obj_t *screen)
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
 
     build_list();
-
-    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_ADDED, on_notifications_changed, NULL, &s_added_subscription);
-    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_notifications_changed, NULL, &s_removed_subscription);
 }
 
 static void notifications_close(void)
 {
-    watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_ADDED, s_added_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_REMOVED, s_removed_subscription);
     s_screen = NULL;     // the handler checks s_list before touching the UI
     s_list = NULL;
     s_detail = NULL;
@@ -351,6 +352,7 @@ static void notifications_close(void)
 const watch_app_t NOTIFICATIONS_APP = {
     .name     = "Notifications",
     .icon     = LV_SYMBOL_BELL,
+    .on_boot  = notifications_boot,
     .on_open  = notifications_open,
     .on_close = notifications_close,
 };

@@ -19,7 +19,7 @@ For the why behind all this, see [architecture.md](architecture.md), section 4.
 ## Step 1: write the app
 
 Copy this template to `apps/hello/hello_app.c` and rename `hello` throughout. It shows
-everything an app normally needs: building a UI, a refresh timer, an event subscription,
+everything an app normally needs: an event subscription, building a UI, a refresh timer,
 and cleaning up.
 
 ```c
@@ -34,7 +34,6 @@ and cleaning up.
 
 static lv_obj_t *s_label;                          // widgets you update later
 static lv_timer_t *s_timer;                        // things you must stop in on_close
-static esp_event_handler_instance_t s_battery_sub;
 static unsigned s_ticks;
 
 // lv_timer callbacks run in the LVGL task, with the display lock ALREADY held.
@@ -45,8 +44,8 @@ static void on_timer(lv_timer_t *timer)
     lv_label_set_text(s_label, text);
 }
 
-// Event handlers run in the EVENT LOOP task: take the lock, and check the app
-// is still open (on_close sets s_label to NULL).
+// Event handlers run in the EVENT LOOP task, also while the app is closed: take
+// the lock, and check the app is open (on_close sets s_label to NULL).
 static void on_battery(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     const watch_battery_t *battery = data;
@@ -55,6 +54,13 @@ static void on_battery(void *arg, esp_event_base_t base, int32_t id, void *data)
         theme_text_role(s_label, battery->percent < 20 ? THEME_ROLE_WARN : THEME_ROLE_TEXT);
     }
     watch_ui_unlock();
+}
+
+// Runs once, when the watch starts. The ONLY place to subscribe to events: doing
+// it in hello_open or hello_close can freeze the whole screen (rule 3 below).
+static void hello_boot(void)
+{
+    watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery, NULL, NULL);
 }
 
 // Build the UI. `screen` is a fresh screen in the theme's background; the lock is held.
@@ -68,22 +74,21 @@ static void hello_open(lv_obj_t *screen)
     lv_obj_center(s_label);
 
     s_timer = lv_timer_create(on_timer, 1000, NULL);
-    watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery, NULL, &s_battery_sub);
 }
 
 // Stop EVERYTHING hello_open started. The screen itself is deleted for you.
 static void hello_close(void)
 {
     lv_timer_delete(s_timer);
-    watch_events_unsubscribe(WATCH_EVENT_BATTERY_CHANGED, s_battery_sub);
     s_timer = NULL;
-    s_label = NULL;          // tells a late event handler "we're closed"
+    s_label = NULL;          // tells the event handler "we're closed"
 }
 
 // The one thing other code sees. The name must be unique across apps.
 const watch_app_t HELLO_APP = {
     .name     = "Hello",
     .icon     = LV_SYMBOL_EYE_OPEN,    // any LV_SYMBOL_* glyph
+    .on_boot  = hello_boot,            // leave out if you don't need events
     .on_open  = hello_open,
     .on_close = hello_close,
 };
@@ -146,20 +151,25 @@ These come from [architecture.md](architecture.md) section 4, in app terms:
    event callbacks run in the **LVGL task** with the display lock held: just use LVGL.
    **Event-bus handlers** run in the **event loop task**: wrap UI changes in
    `watch_ui_lock()` / `watch_ui_unlock()` and check your widget pointers aren't `NULL`.
-3. **Clean up in `on_close`.** Delete every `lv_timer`, unsubscribe every event, and set
-   widget pointers to `NULL`. Don't delete the screen: the app manager does that.
-4. **Colors and fonts come from the theme, by role.** `theme_text_role(label, THEME_ROLE_DATA)`,
+3. **Subscribe to events in `on_boot`, and nowhere else.** `on_open` and `on_close` hold the
+   display lock, and subscribing or unsubscribing waits for the event handler that is running
+   now. If that handler is waiting for the display lock, both wait forever: the screen freezes
+   until PWR is held for 6 seconds (#27). So stay subscribed, and let the handler ignore
+   events while your app is closed.
+4. **Clean up in `on_close`.** Delete every `lv_timer`, and set widget pointers to `NULL`.
+   Don't delete the screen: the app manager does that.
+5. **Colors and fonts come from the theme, by role.** `theme_text_role(label, THEME_ROLE_DATA)`,
    `theme_text_font(label, THEME_FONT_BODY)`, `theme_style_tile/card/wash()`. Never
    `lv_color_hex()`: `theme.c` is the only file with color values (architecture.md, rule 7).
    Mostly-black screens are cheapest: black AMOLED pixels are switched off.
-5. **Readable over clever.** Clear names, and comments that explain *why*.
+6. **Readable over clever.** Clear names, and comments that explain *why*.
 
 ## What's available to apps
 
 | Header | Gives you |
 |---|---|
 | `watch_app.h` | `watch_app_t`, the app interface |
-| `watch_events.h` | the event list, `watch_events_subscribe/unsubscribe`, `watch_events_last_battery()` |
+| `watch_events.h` | the event list, `watch_events_subscribe()` (only in `on_boot`), `watch_events_last_battery()` |
 | `watch_ui.h` | `watch_ui_lock()` / `watch_ui_unlock()` |
 | `app_manager.h` | `app_manager_go_home()`, `app_manager_open()`, if your app navigates |
 | `timekeeping.h` | the time and timezone (`timekeeping_is_valid()`, `timekeeping_get_timezone()`) |

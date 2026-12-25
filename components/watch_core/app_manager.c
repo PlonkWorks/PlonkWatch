@@ -57,7 +57,7 @@ static void switch_to(const watch_app_t *app, lv_screen_load_anim_t slide)
 
     bsp_display_lock(0);
 
-    // 1. Let the old app stop its timers and event subscriptions. Its screen
+    // 1. Let the old app stop its timers and forget its widgets. Its screen
     //    stays visible during the slide, then LVGL deletes it (auto_del below).
     if (s_current_app != NULL && s_current_app->on_close != NULL) {
         s_current_app->on_close();
@@ -88,10 +88,45 @@ void watch_ui_unlock(void)
     bsp_display_unlock();
 }
 
+static bool is_in_launcher(const watch_app_t *app)
+{
+    for (size_t i = 0; i < s_config->app_count; i++) {
+        if (s_config->apps[i] == app) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void boot_app(const watch_app_t *app)
+{
+    if (app != NULL && app->on_boot != NULL) {
+        app->on_boot();
+    }
+}
+
+// Give every app its one on_boot call, where it subscribes to events. The
+// display lock must NOT be held here (watch_app.h explains why).
+static void boot_apps(void)
+{
+    for (size_t i = 0; i < s_config->app_count; i++) {
+        boot_app(s_config->apps[i]);
+    }
+    // The watch face and the swipe-up app may be in the launcher's list too:
+    // then they've had their call already.
+    if (!is_in_launcher(s_config->home)) {
+        boot_app(s_config->home);
+    }
+    if (!is_in_launcher(s_config->swipe_up) && s_config->swipe_up != s_config->home) {
+        boot_app(s_config->swipe_up);
+    }
+}
+
 void app_manager_start(const app_manager_config_t *config)
 {
     s_config = config;
     theme_init();
+    boot_apps();
 
     switch_to(config->home, LV_SCREEN_LOAD_ANIM_NONE);
 }

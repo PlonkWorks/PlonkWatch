@@ -40,8 +40,12 @@ esp_err_t watch_events_post(watch_event_id_t id, const void *data, size_t size)
 esp_err_t watch_events_subscribe(watch_event_id_t id, esp_event_handler_t handler, void *handler_arg,
                                  esp_event_handler_instance_t *instance)
 {
-    ESP_RETURN_ON_FALSE(handler != NULL && instance != NULL, ESP_ERR_INVALID_ARG, TAG, "NULL argument");
-    return esp_event_handler_instance_register(WATCH_EVENTS, id, handler, handler_arg, instance);
+    ESP_RETURN_ON_FALSE(handler != NULL, ESP_ERR_INVALID_ARG, TAG, "NULL handler");
+    // Logged here because most subscribers do this once, at boot: a failure
+    // would otherwise go unnoticed until the next restart.
+    ESP_RETURN_ON_ERROR(esp_event_handler_instance_register(WATCH_EVENTS, id, handler, handler_arg, instance),
+                        TAG, "subscribe to event %d", (int)id);
+    return ESP_OK;
 }
 
 esp_err_t watch_events_unsubscribe(watch_event_id_t id, esp_event_handler_instance_t instance)
