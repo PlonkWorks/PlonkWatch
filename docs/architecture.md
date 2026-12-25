@@ -140,8 +140,9 @@ Every app provides one of these:
 typedef struct {
     const char *name;                  // shown in the launcher
     const char *icon;                  // an LV_SYMBOL_* glyph (image icons can come later)
+    void (*on_boot)(void);             // once, at boot: subscribe to events (rule 4 says why here)
     void (*on_open)(lv_obj_t *screen); // build the UI onto this fresh screen
-    void (*on_close)(void);            // stop timers, unsubscribe events, forget widgets
+    void (*on_close)(void);            // stop timers, forget widgets
 } watch_app_t;
 ```
 
@@ -162,8 +163,12 @@ on the BSP directly.
 - BLE and sensor tasks **never** call LVGL. They post events.
 - App code in the LVGL task (`on_open`, `on_close`, `lv_timer` and widget callbacks) already
   holds the lock.
-- Event-bus handlers take the lock, **check their widgets still exist** (the app may have
+- Event-bus handlers take the lock, **check their widgets still exist** (the app may be
   closed), update, and release.
+- **Never subscribe or unsubscribe while holding the lock.** Both wait for the event handler
+  that is running now, and handlers wait for the lock, so the two can wait for each other
+  forever: touch, screen and PWR all stop (#27). Apps subscribe once, in `on_boot`, which
+  runs without the lock. Posting an event is safe anywhere.
 - The lock is recursive (`esp_lvgl_port` uses a recursive mutex, verified), so nested
   locking is safe.
 

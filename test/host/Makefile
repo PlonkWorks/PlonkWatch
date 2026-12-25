@@ -14,6 +14,7 @@ LDLIBS  := -lm
 PHONE_LINK    := ../../components/phone_link
 NOTIFICATIONS := ../../components/notifications
 POWER         := ../../components/power
+WATCH_CORE    := ../../components/watch_core
 
 BUILD := build
 
@@ -38,6 +39,13 @@ $(BUILD)/test_raise: test_raise.c check.h raise_recordings.h \
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(POWER)/include -o $@ test_raise.c $(POWER)/raise_detector.c $(LDLIBS)
 
+# rest.c is the one tested file that calls ESP-IDF, so it builds against stand-ins (stubs/).
+$(BUILD)/test_rest: test_rest.c check.h $(wildcard stubs/*.h) $(POWER)/rest.c \
+                    $(POWER)/include/rest.h $(POWER)/include/screen.h $(WATCH_CORE)/include/watch_events.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wno-unused-parameter -Istubs -I$(POWER)/include -I$(WATCH_CORE)/include -o $@ \
+	      test_rest.c $(POWER)/rest.c $(LDLIBS)
+
 # raise_recordings.h is generated from the recording; regenerate it with
 #   python3 make_raise_recordings.py > raise_recordings.h
 
@@ -47,7 +55,7 @@ $(BUILD)/test_radio_session: test_radio_session.c check.h \
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(PHONE_LINK) -o $@ test_radio_session.c $(PHONE_LINK)/radio_session.c $(LDLIBS)
 
-TESTS := test_phone_link test_notifications test_raise test_radio_session
+TESTS := test_phone_link test_notifications test_raise test_rest test_radio_session
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@status=0; \
 	for t in $(TESTS); do \

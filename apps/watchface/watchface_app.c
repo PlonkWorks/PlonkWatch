@@ -29,14 +29,16 @@ static const char *TAG = "watchface";
 
 static face_t *s_face;               // the face on screen; NULL while the app is closed
 static lv_timer_t *s_tick_timer;
-static esp_event_handler_instance_t s_battery_subscription;
-static esp_event_handler_instance_t s_phone_connected_subscription;
-static esp_event_handler_instance_t s_phone_disconnected_subscription;
-static esp_event_handler_instance_t s_notification_added_subscription;
-static esp_event_handler_instance_t s_notification_removed_subscription;
-static esp_event_handler_instance_t s_settings_subscription;
-static esp_event_handler_instance_t s_screen_off_subscription;
-static esp_event_handler_instance_t s_screen_on_subscription;
+
+// Each of these can change something a face shows.
+static const watch_event_id_t VALUE_EVENTS[] = {
+    WATCH_EVENT_BATTERY_CHANGED,
+    WATCH_EVENT_PHONE_CONNECTED,
+    WATCH_EVENT_PHONE_DISCONNECTED,
+    WATCH_EVENT_NOTIFICATION_ADDED,
+    WATCH_EVENT_NOTIFICATION_REMOVED,
+    WATCH_EVENT_SETTINGS_CHANGED,
+};
 
 // Everything a face can show, as it is right now.
 static void read_values(face_values_t *values)
@@ -132,6 +134,17 @@ static face_t *load_chosen_face(void)
     return face;
 }
 
+// Once, at boot, and for good (watch_app.h says why). The handlers do nothing
+// while s_face is NULL, that is, while another app is open.
+static void watchface_boot(void)
+{
+    for (size_t i = 0; i < sizeof(VALUE_EVENTS) / sizeof(VALUE_EVENTS[0]); i++) {
+        watch_events_subscribe(VALUE_EVENTS[i], on_values_changed, NULL, NULL);
+    }
+    watch_events_subscribe(WATCH_EVENT_SCREEN_OFF, on_screen, NULL, NULL);
+    watch_events_subscribe(WATCH_EVENT_SCREEN_ON, on_screen, NULL, NULL);
+}
+
 static void watchface_open(lv_obj_t *screen)
 {
     s_face = load_chosen_face();
@@ -151,18 +164,6 @@ static void watchface_open(lv_obj_t *screen)
 
     s_tick_timer = lv_timer_create(on_tick, ONE_SECOND_MS, NULL);
     refresh();   // sets the tick's real period
-
-    watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_values_changed, NULL, &s_battery_subscription);
-    watch_events_subscribe(WATCH_EVENT_PHONE_CONNECTED, on_values_changed, NULL, &s_phone_connected_subscription);
-    watch_events_subscribe(WATCH_EVENT_PHONE_DISCONNECTED, on_values_changed, NULL,
-                           &s_phone_disconnected_subscription);
-    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_ADDED, on_values_changed, NULL,
-                           &s_notification_added_subscription);
-    watch_events_subscribe(WATCH_EVENT_NOTIFICATION_REMOVED, on_values_changed, NULL,
-                           &s_notification_removed_subscription);
-    watch_events_subscribe(WATCH_EVENT_SETTINGS_CHANGED, on_values_changed, NULL, &s_settings_subscription);
-    watch_events_subscribe(WATCH_EVENT_SCREEN_OFF, on_screen, NULL, &s_screen_off_subscription);
-    watch_events_subscribe(WATCH_EVENT_SCREEN_ON, on_screen, NULL, &s_screen_on_subscription);
 }
 
 static void watchface_close(void)
@@ -172,14 +173,6 @@ static void watchface_close(void)
     }
     lv_timer_delete(s_tick_timer);
     s_tick_timer = NULL;
-    watch_events_unsubscribe(WATCH_EVENT_BATTERY_CHANGED, s_battery_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_PHONE_CONNECTED, s_phone_connected_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_PHONE_DISCONNECTED, s_phone_disconnected_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_ADDED, s_notification_added_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_NOTIFICATION_REMOVED, s_notification_removed_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_SETTINGS_CHANGED, s_settings_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_SCREEN_OFF, s_screen_off_subscription);
-    watch_events_unsubscribe(WATCH_EVENT_SCREEN_ON, s_screen_on_subscription);
 
     // The handlers check s_face before touching the UI, so clear it first.
     face_t *face = s_face;
@@ -191,6 +184,7 @@ static void watchface_close(void)
 const watch_app_t WATCHFACE_APP = {
     .name     = "Watch face",
     .icon     = LV_SYMBOL_HOME,
+    .on_boot  = watchface_boot,
     .on_open  = watchface_open,
     .on_close = watchface_close,
 };

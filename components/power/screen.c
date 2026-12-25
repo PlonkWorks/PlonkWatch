@@ -163,6 +163,21 @@ static void on_touch_pressed(lv_event_t *event)
     }
 }
 
+// Runs in the LVGL task when a touch turns out to be a swipe. LVGL would still
+// "click" whatever the swipe started on once the finger lifts, unless the swipe
+// happened to open another screen: swiping down from Dismiss dismissed (#28).
+// So ignore the rest of the touch.
+static void on_swipe(lv_event_t *event)
+{
+    // Who got the swipe? Normally a parent of the widget under the finger, up to
+    // the app's screen. If it's that widget itself, it keeps its swipes (no
+    // LV_OBJ_FLAG_GESTURE_BUBBLE: the wake shield, or a slider): leave it be.
+    const lv_obj_t *swiped = lv_event_get_param(event);
+    if (swiped != lv_indev_get_active_obj()) {
+        lv_indev_wait_release(lv_indev_active());
+    }
+}
+
 // ---------------------------------------------------------------------------
 // LVGL's clock
 //
@@ -506,13 +521,20 @@ static void create_power_locks(void)
     }
 }
 
-// Lock held. Hook LVGL's "about to draw" and "touched" moments for boost().
-static void watch_for_busy_lvgl(void)
+// Lock held. Hook LVGL's "about to draw" and "touched" moments for boost(),
+// and set up how touches become swipes.
+static void set_up_drawing_and_touch(void)
 {
     lv_display_add_event_cb(lv_display_get_default(), on_refresh_start, LV_EVENT_REFR_START, NULL);
     for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL; indev = lv_indev_get_next(indev)) {
         if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
             lv_indev_add_event_cb(indev, on_touch_pressed, LV_EVENT_PRESSED, NULL);
+            // Slow swipes count too. By default LVGL forgets a swipe whenever
+            // the finger moves less than 3 px between two readings, so a
+            // relaxed swipe did nothing, or pressed the button it started on,
+            // even Dismiss (#28). A swipe must still cover LVGL's 50 px.
+            lv_indev_set_gesture_min_velocity(indev, 0);
+            lv_indev_add_event_cb(indev, on_swipe, LV_EVENT_GESTURE, NULL);
         }
     }
 }
@@ -526,7 +548,7 @@ esp_err_t screen_start(void)
         return ESP_FAIL;
     }
     use_esp_timer_as_lvgl_clock();
-    watch_for_busy_lvgl();
+    set_up_drawing_and_touch();
     boost();
     bsp_display_brightness_set(SCREEN_ON_BRIGHTNESS_PERCENT);
     lv_display_trigger_activity(NULL);

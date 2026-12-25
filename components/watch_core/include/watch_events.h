@@ -55,8 +55,13 @@ esp_err_t watch_events_init(void);
 // Post an event. `data` is copied (it may be NULL when size is 0).
 esp_err_t watch_events_post(watch_event_id_t id, const void *data, size_t size);
 
-// Subscribe / unsubscribe a handler. Keep `instance` to unsubscribe later
-// (apps: subscribe in on_open, unsubscribe in on_close).
+// Subscribe / unsubscribe a handler. `instance` is only needed to unsubscribe
+// later; pass NULL to stay subscribed for good, as apps do (watch_app.h, on_boot).
+//
+// NEVER call either one while holding the display lock (so not in an app's
+// on_open or on_close). Both wait for the handler that is running now, and
+// handlers wait for the display lock: the screen would freeze for good (#27).
+// watch_events_post() is safe anywhere: it doesn't wait for handlers.
 esp_err_t watch_events_subscribe(watch_event_id_t id, esp_event_handler_t handler, void *handler_arg,
                                  esp_event_handler_instance_t *instance);
 esp_err_t watch_events_unsubscribe(watch_event_id_t id, esp_event_handler_instance_t instance);

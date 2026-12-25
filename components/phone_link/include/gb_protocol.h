@@ -36,6 +36,11 @@
 #define GB_SENDER_SIZE   128
 #define GB_KIND_SIZE     32
 
+// How deep {...} and [...] may nest inside a field we skip. Real messages use
+// one or two levels (a notification's list of buttons). Each level costs stack,
+// and the line comes from outside the watch, so a deeper one is refused.
+#define GB_MAX_NESTING   8
+
 typedef enum {
     GB_MSG_NONE,             // nothing we understand (empty, garbage, or a JS command we ignore)
     GB_MSG_SET_TIME,         // fields: unix_seconds, has_timezone, utc_offset_minutes

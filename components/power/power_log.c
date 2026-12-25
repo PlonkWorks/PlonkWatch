@@ -114,7 +114,6 @@ static TaskHandle_t s_task;
 static portMUX_TYPE s_battery_lock = portMUX_INITIALIZER_UNLOCKED;
 static watch_battery_t s_battery;
 static bool s_have_battery;
-static esp_event_handler_instance_t s_battery_subscription;   // watch_events wants one; never unsubscribed
 
 // What woke the logging task early (task notification bits).
 #define WAKE_USB_CHANGED  0x1
@@ -473,8 +472,7 @@ esp_err_t power_log_start(void)
 
     find_where_to_write();
 
-    ESP_RETURN_ON_ERROR(watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery_changed, NULL,
-                                                &s_battery_subscription),
+    ESP_RETURN_ON_ERROR(watch_events_subscribe(WATCH_EVENT_BATTERY_CHANGED, on_battery_changed, NULL, NULL),
                         TAG, "battery events");
     watch_battery_t battery;
     if (watch_events_last_battery(&battery)) {

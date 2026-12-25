@@ -235,11 +235,14 @@ static bool read_string_value(reader_t *r, text_buffer_t *text)
 // Values and objects
 // ===========================================================================
 
-static bool skip_value(reader_t *r);
+static bool skip_value(reader_t *r, int levels_left);
 
 // Skip a {...} or [...] (anything nested inside is skipped properly).
-static bool skip_container(reader_t *r, char open, char close)
+// Each level calls skip_value() again, which costs stack, and the line comes
+// from outside the watch: so refuse it once `levels_left` runs out (#29).
+static bool skip_container(reader_t *r, char open, char close, int levels_left)
 {
+    if (levels_left == 0) return false;
     if (*r->p != open) return false;
     r->p++;
     while (true) {
@@ -247,19 +250,20 @@ static bool skip_container(reader_t *r, char open, char close)
         if (*r->p == close) { r->p++; return true; }
         if (*r->p == '\0') return false;
         if (*r->p == ',' || *r->p == ':') { r->p++; continue; }
-        if (!skip_value(r)) return false;
+        if (!skip_value(r, levels_left - 1)) return false;
     }
 }
 
 // Skip any value: string, atob(...), object, array, number, true/false/null.
-static bool skip_value(reader_t *r)
+// Objects and arrays may nest up to `levels_left` deep.
+static bool skip_value(reader_t *r, int levels_left)
 {
     skip_spaces(r);
     text_buffer_t discard;
     text_start(&discard, NULL, 0);
     if (*r->p == '"' || starts_with(r, "atob(")) return read_string_value(r, &discard);
-    if (*r->p == '{') return skip_container(r, '{', '}');
-    if (*r->p == '[') return skip_container(r, '[', ']');
+    if (*r->p == '{') return skip_container(r, '{', '}', levels_left);
+    if (*r->p == '[') return skip_container(r, '[', ']', levels_left);
     // A bare token: number, true, false, null. Runs until a delimiter.
     const char *start = r->p;
     while (*r->p != '\0' && *r->p != ',' && *r->p != '}' && *r->p != ']' && *r->p != ':') {
@@ -318,7 +322,7 @@ static bool read_object(reader_t *r, const field_t *fields, size_t field_count)
             ok = end != r->p;
             r->p = end;
         } else {
-            ok = skip_value(r);   // a field we don't use, or an unexpected type (e.g. null)
+            ok = skip_value(r, GB_MAX_NESTING);   // a field we don't use, or an unexpected type (e.g. null)
         }
         if (!ok) return false;
     }

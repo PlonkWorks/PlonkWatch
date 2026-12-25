@@ -9,6 +9,7 @@
 //
 // Every function here takes the display lock itself, and the lock is
 // recursive, so they're safe to call from LVGL callbacks AND from other tasks.
+// (The exception is app_manager_start(): call it without the lock.)
 #pragma once
 
 #include <stdbool.h>
@@ -22,7 +23,8 @@ typedef struct {
     size_t app_count;
 } app_manager_config_t;
 
-// Start the app manager and show the home app. `config` must stay valid.
+// Start the app manager: give every app its on_boot call, then show the home
+// app. Call once, NOT holding the display lock. `config` must stay valid.
 void app_manager_start(const app_manager_config_t *config);
 
 // Close the current app and open `app`.
